@@ -111,5 +111,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-desktop.ps1 
 - 完整架构设计、功能蓝图与部署运维手册请参阅 [doc/README.md](doc/README.md)。
 
 欢迎加入QQ群分享交流：
-<img width="1284" height="2283" alt="qrcode_1798290191066" src="https://github.com/user-attachments/assets/195f7d4d-f395-4a25-8e8b-3e57893301c2" />
+<img height="400" alt="QQ 交流群二维码" src="https://github.com/user-attachments/assets/195f7d4d-f395-4a25-8e8b-3e57893301c2" />
 
