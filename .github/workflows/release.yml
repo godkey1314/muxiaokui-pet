@@ -117,6 +117,84 @@ jobs:
           "pubkey=$pubKey" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Derived Ed25519 public key (32 bytes base64)."
 
+      - name: Fetch default character seed bundle from Cloudflare R2 (optional)
+        shell: pwsh
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.MUXIAOKUI_R2_BUCKET }}
+          R2_SEED_KEY: ${{ vars.MUXIAOKUI_R2_SEED_KEY }}
+          AWS_DEFAULT_REGION: "auto"
+          AWS_REQUEST_CHECKSUM_CALCULATION: "when_required"
+          AWS_RESPONSE_CHECKSUM_VALIDATION: "when_required"
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrWhiteSpace($env:R2_ACCOUNT_ID) -or
+              [string]::IsNullOrWhiteSpace($env:AWS_ACCESS_KEY_ID) -or
+              [string]::IsNullOrWhiteSpace($env:AWS_SECRET_ACCESS_KEY) -or
+              [string]::IsNullOrWhiteSpace($env:R2_BUCKET_NAME)) {
+            Write-Host "Cloudflare R2 credentials/bucket not configured; building pure empty-seed edition."
+            exit 0
+          }
+          $accountId = $env:R2_ACCOUNT_ID.Trim()
+          if ($accountId -notmatch '^[A-Za-z0-9]{16,64}$') {
+            throw "Invalid R2_ACCOUNT_ID format."
+          }
+          $bucket = $env:R2_BUCKET_NAME.Trim()
+          if ($bucket -notmatch '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$') {
+            throw "Invalid MUXIAOKUI_R2_BUCKET name: '$bucket'"
+          }
+          $endpoint = "https://$accountId.r2.cloudflarestorage.com"
+          $candidates = if (-not [string]::IsNullOrWhiteSpace($env:R2_SEED_KEY)) {
+            @($env:R2_SEED_KEY.Trim().TrimStart('/'))
+          } else {
+            @("assets/default-bundle.zip", "defaults/default-bundle.zip", "default-bundle.zip")
+          }
+
+          $matchedKey = ""
+          $prevPref = $ErrorActionPreference
+          try {
+            $ErrorActionPreference = "Continue"
+            foreach ($key in $candidates) {
+              aws s3api head-object --bucket $bucket --key $key --endpoint-url $endpoint 1>$null 2>$null
+              if ($LASTEXITCODE -eq 0) {
+                $matchedKey = $key
+                break
+              }
+            }
+          } finally {
+            $ErrorActionPreference = $prevPref
+          }
+
+          if ([string]::IsNullOrWhiteSpace($matchedKey)) {
+            if (-not [string]::IsNullOrWhiteSpace($env:R2_SEED_KEY)) {
+              throw "Configured MUXIAOKUI_R2_SEED_KEY '$($env:R2_SEED_KEY)' was not found in R2 bucket '$bucket'."
+            }
+            Write-Host "No default-bundle.zip found in R2 bucket '$bucket' (checked: $($candidates -join ', ')); building pure empty-seed edition."
+            exit 0
+          }
+
+          New-Item -ItemType Directory -Path "defaults" -Force | Out-Null
+          $dstSeed = "defaults\default-bundle.zip"
+          Write-Host "Downloading default character seed bundle from s3://$bucket/$matchedKey ..."
+          aws s3 cp "s3://$bucket/$matchedKey" $dstSeed --endpoint-url $endpoint --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $seedSize = (Get-Item -LiteralPath $dstSeed).Length
+          if ($seedSize -le 0) {
+            throw "Downloaded seed bundle '$dstSeed' is empty."
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zipCheck = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $dstSeed).Path)
+          try {
+            if ($zipCheck.Entries.Count -eq 0) {
+              throw "Downloaded seed bundle '$dstSeed' contains 0 zip entries."
+            }
+            Write-Host "Verified default-bundle.zip ($([Math]::Round($seedSize / 1MB, 2)) MiB, $($zipCheck.Entries.Count) entries)."
+          } finally {
+            $zipCheck.Dispose()
+          }
+
       - name: Build desktop binaries and portable bundle
         shell: pwsh
         env:
