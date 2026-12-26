@@ -109,3 +109,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-desktop.ps1 
 - **资产隔离**：仓库不含人物模型（`live2d/*`）、用户数据库（`data/*.db`）、环境变量（`.env`）、模型权重（`models/*`）、私有角色包/动作/小游戏（`packs/local-*`、`pet-assets/`、`minigames/local-*`）、隔离运行目录（`.runtime/`、`.dsh-home/`）与出厂母包（`defaults/*.zip`）。
 - **第三方声明**：前端静态包含的 `live2dcubismcore.min.js` 版权归 Live2D Inc. 所有，使用与再分发须遵守 Live2D 官方 SDK 许可条款；同人展示形象之原始版权归原版权方与权利人所有。
 - 完整架构设计、功能蓝图与部署运维手册请参阅 [doc/README.md](doc/README.md)。
+
+欢迎加入QQ群分享交流：
+<img width="1284" height="2283" alt="qrcode_1798290191066" src="https://github.com/user-attachments/assets/195f7d4d-f395-4a25-8e8b-3e57893301c2" />
+
