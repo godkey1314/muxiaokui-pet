@@ -1,0 +1,21 @@
+{
+	"name": "muxiaokui-companion-frontend",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"scripts": {
+		"dev:player": "pnpm --filter @muxiaokui/player dev",
+		"dev:studio": "pnpm --filter @muxiaokui/studio dev",
+		"build:player": "pnpm --filter @muxiaokui/player build",
+		"build:studio": "pnpm --filter @muxiaokui/studio build",
+		"build": "pnpm -r build",
+		"test": "node --experimental-strip-types --test \"packages/shared/src/**/*.test.ts\" \"apps/player/src/**/*.test.ts\" \"apps/studio/src/**/*.test.ts\"",
+		"typecheck": "pnpm -r typecheck",
+		"check": "biome check .",
+		"format": "biome check --write ."
+	},
+	"devDependencies": {
+		"@biomejs/biome": "1.9.4",
+		"typescript": "^5.8.0"
+	}
+}

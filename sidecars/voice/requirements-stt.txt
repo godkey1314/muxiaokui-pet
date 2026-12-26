@@ -1,0 +1,2 @@
+# STT-only (CPU) dependency, installed together with requirements-base.txt into .venv-stt.
+sherpa-onnx==2.0.4

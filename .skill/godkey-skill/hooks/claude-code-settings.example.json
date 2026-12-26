@@ -1,0 +1,46 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.claude/skills/godkey-skill/scripts/godkey_gate.py\" guard --harness claude-code --event compact-recovery"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.claude/skills/godkey-skill/scripts/godkey_gate.py\" guard --harness claude-code --event subagent-start"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.claude/skills/godkey-skill/scripts/godkey_gate.py\" guard --harness claude-code --event pre-tool"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.claude/skills/godkey-skill/scripts/godkey_gate.py\" guard --harness claude-code --event stop"
+          }
+        ]
+      }
+    ]
+  }
+}

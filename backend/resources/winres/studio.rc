@@ -1,0 +1,36 @@
+// UTF-8 资源脚本：图标 + 神钥署名版本信息（由 scripts/build-app-icons.py 生成）
+#include <winver.h>
+
+1 ICON "../icons/studio.ico"
+
+// VERSIONINFO 使用简体中文资源语种，与下方 StringFileInfo/Translation 声明保持一致
+LANGUAGE 0x04, 0x02
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName", "神钥"
+            VALUE "FileDescription", "沐小葵桌宠后台（桌宠工坊 Studio 管理端）"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "muxiaokui-studio"
+            VALUE "LegalCopyright", "Copyright © 神钥"
+            VALUE "OriginalFilename", "沐小葵桌宠后台.exe"
+            VALUE "ProductName", "沐小葵桌宠后台"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END

@@ -1,0 +1,8 @@
+# Shared Python dependencies for both voice sidecar roles (STT --role cpu / TTS --role tts).
+# Installed by the portable uv into role-specific venvs: .venv-stt (CPU, no torch) and .venv-tts (GPU torch + requirements-tts.txt).
+fastapi>=0.115,<1.0
+uvicorn>=0.34,<1.0
+python-multipart>=0.0.20
+soundfile>=0.13
+scipy>=1.14
+onnxruntime>=1.20

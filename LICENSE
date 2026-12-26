@@ -1,0 +1,43 @@
+非商业用途软件许可协议（Non-Commercial License）
+================================================================
+
+版权所有 © 2026 神钥（muxiaokui-companion）
+
+本仓库源代码采用「非商业用途开放源码」许可方式公开发布（条款参照 PolyForm Noncommercial 1.0.0 原则：https://polyformproject.org/licenses/noncommercial/1.0.0/）。
+
+一、允许的使用范围（仅限非商业用途）
+在保留本版权声明与许可条款的前提下，任何个人均可免费：
+1. 下载、编译、运行本项目代码用于个人学习、研究与非盈利桌宠体验；
+2. 修改源代码、二次开发及制作个人非盈利衍生作品，并以相同的「禁止商用」条款公开分享。
+
+二、明确禁止的行为（严禁任何形式商用）
+未经作者书面授权，严禁将本项目源代码、编译产物或衍生版本用于任何直接或间接的商业用途，包括但不限于：
+1. 在任何平台（含闲鱼、淘宝、拼多多、微店、爱发电收费门槛、付费群等）售卖、倒卖、打包收费分发或作为付费商品赠品；
+2. 嵌入商业软件、付费 SaaS、商用直播/数字人产品或向第三方提供收费部署与代装服务；
+3. 去除原作者署名或声称为商业闭源产品。
+
+三、同人形象与第三方组件声明
+1. 本项目面向同人免费交流与技术研究，不随源码仓库分发任何人物角色素材、语音权重或私有资产包；相关作品与人物原始版权归原版权方及权利人所有。
+2. 项目前端静态引入的 Live2D Cubism Core 运行库（live2dcubismcore.min.js）版权归 Live2D Inc. 所有，属于专有闭源 SDK 组件，使用与再分发须遵守 Live2D Proprietary Software License Agreement（https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html）。
+3. 其余第三方开源依赖（Go / React / Vite / PixiJS / DSH / Python 生态包等）分别遵循其各自原始开源许可证。
+
+四、免责声明
+本软件按“现状（AS IS）”提供，不附带任何明示或暗示的担保；作者不对因使用、修改或分发本软件引发的任何直接或间接损失承担责任。
+
+----------------------------------------------------------------
+English Summary (Non-Commercial Source-Available License)
+----------------------------------------------------------------
+Copyright (c) 2026 ShenYao (muxiaokui-companion).
+
+Permission is granted for personal, educational, and non-commercial use,
+modification, and redistribution of this source code, provided that this
+copyright and license notice is retained and derivative works remain strictly
+non-commercial.
+
+Commercial use of any kind—including selling, reselling, paid bundling,
+paid hosting/deployment services, or embedding into commercial products—is
+strictly prohibited without prior written permission from the author.
+
+Third-party components (including Live2D Cubism Core SDK) remain subject to
+their respective licenses. This software is provided "AS IS" without warranty
+of any kind.

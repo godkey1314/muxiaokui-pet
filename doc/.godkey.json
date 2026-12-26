@@ -1,0 +1,142 @@
+{
+  "profile": "full",
+  "changesDir": "09-迭代变更",
+  "staticSyncRules": {
+    "featureDocs": ["04-功能设计"],
+    "archDocs": ["03-系统架构"],
+    "dbDocs": ["05-数据库"],
+    "opsDocs": ["07-部署运维"]
+  },
+  "codePathHints": {
+    "db": [
+      "*.sql",
+      "backend/internal/store/*",
+      "doc/05-数据库/*"
+    ],
+    "ops": [
+      "dockerfile*",
+      "docker-compose*",
+      "compose*.yml",
+      "compose*.yaml",
+      ".env.example",
+      ".env.sample",
+      ".env.template",
+      "*deploy*",
+      ".github/workflows/*"
+    ],
+    "arch": [
+      "pyproject.toml",
+      "uv.lock",
+      "package.json",
+      "pnpm-lock.yaml",
+      "go.mod",
+      "go.sum",
+      "requirements*.txt"
+    ]
+  },
+  "qualityGates": [
+    {
+      "name": "backend-vet",
+      "command": ["go", "-C", "backend", "vet", "./..."],
+      "modes": ["commit", "archive", "strict", "hotfix"],
+      "timeout": 120,
+      "cwd": ".",
+      "enabled": true,
+      "required": true,
+      "whenChanged": ["backend/**"]
+    },
+    {
+      "name": "backend-test",
+      "command": ["go", "-C", "backend", "test", "./..."],
+      "modes": ["archive", "strict", "hotfix"],
+      "timeout": 180,
+      "cwd": ".",
+      "enabled": true,
+      "required": true,
+      "whenChanged": ["backend/**"]
+    },
+    {
+      "name": "frontend-typecheck",
+      "command": ["pnpm", "--dir", "frontend", "typecheck"],
+      "modes": ["commit", "archive", "strict", "hotfix"],
+      "timeout": 120,
+      "cwd": ".",
+      "enabled": true,
+      "required": true,
+      "whenChanged": ["frontend/**"]
+    },
+    {
+      "name": "frontend-biome",
+      "command": ["pnpm", "--dir", "frontend", "check"],
+      "modes": ["commit", "archive", "strict", "hotfix"],
+      "timeout": 120,
+      "cwd": ".",
+      "enabled": true,
+      "required": true,
+      "whenChanged": ["frontend/**"]
+    },
+    {
+      "name": "frontend-test",
+      "command": ["pnpm", "--dir", "frontend", "test"],
+      "modes": ["archive", "strict", "hotfix"],
+      "timeout": 180,
+      "cwd": ".",
+      "enabled": true,
+      "required": true,
+      "whenChanged": ["frontend/**"]
+    },
+    {
+      "name": "file-line-limits",
+      "command": ["node", "scripts/check-file-lines.mjs"],
+      "modes": ["commit", "archive", "strict", "hotfix"],
+      "timeout": 30,
+      "cwd": ".",
+      "enabled": true,
+      "required": true
+    },
+    {
+      "name": "arch-hygiene",
+      "command": ["node", "scripts/check-arch-hygiene.mjs"],
+      "modes": ["commit", "archive", "strict", "hotfix"],
+      "timeout": 60,
+      "cwd": ".",
+      "enabled": true,
+      "required": true
+    },
+    {
+      "name": "scripts-test",
+      "command": ["node", "--test", "scripts/check-file-lines.test.mjs", "scripts/check-arch-hygiene.test.mjs"],
+      "modes": ["archive", "strict", "hotfix"],
+      "timeout": 60,
+      "cwd": ".",
+      "enabled": true,
+      "required": true,
+      "whenChanged": ["scripts/**"]
+    }
+  ],
+  "scopeLimits": {
+    "hotfixMaxFiles": 1,
+    "maxModulesPerPackage": 5,
+    "warnFiles": 20,
+    "blockFiles": 40,
+    "modes": ["commit", "archive", "strict"],
+    "includeTests": false
+  },
+  "orchestration": {
+    "mode": "single",
+    "autoTriggerFiles": 12,
+    "autoTriggerModules": 3,
+    "allowExplorerRecon": true
+  },
+  "guard": {
+    "requireSkillRead": true,
+    "injectSubagentProtocol": true,
+    "enforceCompactionRecovery": true,
+    "blockLeadSourceEdits": false,
+    "requireArchiveApproval": false,
+    "requiredStandards": {
+      "always": ["06-开发规范/代码规范.md"],
+      "reviewer": ["06-开发规范/代码规范.md"]
+    }
+  }
+}

@@ -1,0 +1,619 @@
+/*
+ * 手账工坊 (zine) 视觉 Token 移植层（纯 CSS 变量，零外部 UI 框架依赖）
+ * 支持双桌面（星空夜桌 dark / 暖阳白桌 light）与双表现档（手账生动 playful / 克制清爽 calm）
+ */
+
+:root {
+	/* ── L1 原子色阶（精确对齐已验证手账色板） ── */
+	--color-black: #000000;
+	--color-white: #ffffff;
+
+	--color-navy-950: #0d1323;
+	--color-navy-900: #141c33;
+	--color-navy-850: #1a2440;
+	--color-navy-800: #222f52;
+	--color-navy-700: #2e3e6a;
+	--color-indigo-850: #212e54;
+
+	--color-cream-50: #fffdf7;
+	--color-cream-75: #faf3e0;
+	--color-cream-100: #fdf6e3;
+	--color-cream-150: #f8efd9;
+	--color-cream-200: #f2e6ca;
+	--color-cream-300: #e5d7b5;
+
+	--color-linen-100: #f5ecdd;
+	--color-walnut-800: #4a3525;
+	--color-walnut-850: #3a291c;
+	--color-walnut-900: #2d2016;
+
+	--color-butter-50: #fffdf0;
+	--color-butter-100: #fff6c9;
+	--color-butter-200: #ffeb99;
+	--color-butter-300: #ffe066;
+	--color-butter-400: #f7c948;
+
+	--color-kraft-100: #f4ead6;
+	--color-kraft-150: #ede0c6;
+	--color-kraft-200: #e8d5b7;
+	--color-kraft-250: #dec8a4;
+	--color-kraft-300: #d6bc93;
+	--color-kraft-500: #a68558;
+	--color-kraft-700: #755632;
+	--color-kraft-900: #3e2b16;
+
+	--color-periwinkle-100: #e3ebff;
+	--color-periwinkle-300: #9cb6ff;
+	--color-periwinkle-400: #6f94ff;
+	--color-periwinkle-500: #4670e8;
+	--color-periwinkle-600: #3459cf;
+
+	--color-mint-100: #daf6e8;
+	--color-mint-300: #7ae2b4;
+	--color-green-700: #15803d;
+	--color-green-800: #166534;
+
+	--color-amber-400: #ffab2e;
+	--color-amber-550: #b45309;
+	--color-amber-900: #7e5828;
+
+	--color-vermilion-100: #ffe4dc;
+	--color-vermilion-300: #fa9278;
+	--color-vermilion-500: #e0482a;
+	--color-vermilion-600: #c73a1e;
+	--color-vermilion-700: #a62812;
+
+	--color-cyan-50: #e0f7fb;
+	--color-cyan-300: #54dbf0;
+	--color-cyan-800: #0a6070;
+	--color-cyan-900: #074c59;
+
+	--color-slate-500: #64748b;
+	--color-slate-600: #475569;
+	--color-ink-500: #6b6356;
+	--color-ink-700: #3b352d;
+	--color-ink-900: #26231e;
+
+	--font-family-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", -apple-system,
+		BlinkMacSystemFont, "Segoe UI", sans-serif;
+	--font-family-numeric: "Bahnschrift", "DIN Alternate", "JetBrains Mono", ui-monospace,
+		SFMono-Regular, monospace;
+	--font-family-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Sarasa Mono SC",
+		monospace;
+
+	--border-width-thin: 1px;
+	--border-width-ink: 1.5px;
+	--duration-fast: 150ms;
+	--duration-normal: 200ms;
+	--ease-out: cubic-bezier(0, 0, 0.2, 1);
+	--ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ── L2 星空夜桌（默认 dark） ── */
+[data-theme="zine"] {
+	color-scheme: dark;
+
+	--color-primary: var(--color-periwinkle-600);
+	--color-primary-hover: var(--color-navy-700);
+	--color-primary-light: var(--color-periwinkle-100);
+	--color-success: var(--color-green-700);
+	--color-success-light: var(--color-mint-100);
+	--color-success-text: var(--color-green-800);
+	--color-warning: var(--color-amber-550);
+	--color-warning-light: var(--color-butter-100);
+	--color-warning-text: var(--color-amber-900);
+	--color-danger: var(--color-vermilion-600);
+	--color-danger-light: var(--color-vermilion-100);
+	--color-danger-text: var(--color-vermilion-700);
+	--color-info: var(--color-cyan-800);
+	--color-info-light: var(--color-cyan-50);
+	--color-info-text: var(--color-cyan-900);
+
+	--zine-paper-fg: var(--color-navy-900);
+	--zine-paper-fg-2: var(--color-navy-700);
+	--zine-paper-fg-3: var(--color-slate-600);
+	--zine-shadow-ink: var(--color-navy-950);
+	--zine-active-ink: var(--color-navy-950);
+	--zine-ink-border: var(--color-navy-800);
+
+	--zine-desk-fg: var(--color-cream-100);
+	--zine-desk-muted: color-mix(in srgb, var(--color-cream-100), transparent 24%);
+	--zine-desk-dash: color-mix(in srgb, var(--color-butter-300), transparent 64%);
+	--zine-chrome-bg: color-mix(in srgb, var(--color-navy-950), transparent 14%);
+	--zine-chrome-hover: color-mix(in srgb, var(--color-cream-100), transparent 88%);
+	--zine-chrome-btn-bg: color-mix(in srgb, var(--color-cream-100), transparent 90%);
+	--zine-chrome-btn-border: color-mix(in srgb, var(--color-butter-200), transparent 72%);
+	--zine-chrome-btn-hover: color-mix(in srgb, var(--color-butter-200), transparent 82%);
+
+	--theme-page-bg: radial-gradient(
+			circle at 18% 16%,
+			color-mix(in srgb, var(--color-periwinkle-400), transparent 72%) 0%,
+			transparent 46%
+		),
+		radial-gradient(
+			circle at 84% 78%,
+			color-mix(in srgb, var(--color-butter-300), transparent 86%) 0%,
+			transparent 42%
+		),
+		linear-gradient(
+			170deg,
+			var(--color-navy-850) 0%,
+			var(--color-navy-900) 52%,
+			var(--color-navy-950) 100%
+		);
+
+	--theme-card-bg: var(--color-cream-75);
+	--theme-surface-2: var(--color-cream-150);
+	--theme-field-bg: var(--color-cream-50);
+	--theme-card-border: var(--color-navy-800);
+	--hairline: color-mix(in srgb, var(--color-navy-800), transparent 80%);
+
+	--card-paper-dot-color: color-mix(in srgb, var(--color-navy-800), transparent 86%);
+	--card-paper-dot-size: 14px;
+	--card-surface-emphasis-bg: linear-gradient(
+		145deg,
+		var(--color-navy-800) 0%,
+		var(--color-navy-900) 100%
+	);
+	--card-surface-emphasis-fg: var(--color-cream-100);
+	--card-surface-emphasis-border: color-mix(in srgb, var(--color-butter-300), transparent 48%);
+
+	--theme-button-bg: var(--color-periwinkle-600);
+	--theme-button-fg: var(--color-cream-50);
+	--theme-button-border: var(--color-navy-900);
+	--theme-button-shadow: 3px 3px 0 color-mix(in srgb, var(--color-navy-950), transparent 28%);
+
+	--shadow-card: 0 12px 26px -10px color-mix(in srgb, var(--color-black), transparent 46%), 4px 4px
+		0 color-mix(in srgb, var(--color-periwinkle-300), transparent 76%);
+	--shadow-card-hover: 0 16px 32px -10px color-mix(in srgb, var(--color-black), transparent 38%),
+		4px 4px 0 color-mix(in srgb, var(--color-periwinkle-300), transparent 56%);
+	--zine-card-stack-shadow:
+		3px 3px 0 0 var(--color-cream-200),
+		4.5px 4.5px 0 0 var(--color-navy-900),
+		7.5px 7.5px 0 0 var(--color-kraft-200),
+		9px 9px 0 0 var(--color-navy-950),
+		0 14px 28px -8px color-mix(in srgb, var(--color-black), transparent 44%);
+	--zine-shadow-ctrl: 2px 2px 0 color-mix(in srgb, var(--zine-shadow-ink), transparent 74%);
+	--zine-shadow-btn-hover: 5px 5px 0 var(--zine-ink-border);
+	--zine-washi-filter: drop-shadow(
+		3px 4px 0 color-mix(in srgb, var(--zine-shadow-ink), transparent 72%)
+	);
+
+	--zine-tilt-btn: rotate(-0.8deg);
+	--zine-tilt-pill: rotate(-1deg);
+	--zine-tilt-stamp: rotate(-1.8deg);
+	--zine-hover-btn: translate(-2px, -2px) rotate(0deg);
+	--zine-active-btn: translate(2px, 2px) scale(0.97) rotate(0deg);
+	--ease-interactive: var(--ease-bounce);
+	--progress-bar-bg: linear-gradient(90deg, var(--color-primary), var(--color-vermilion-500));
+}
+
+/* ── L2 暖阳白桌（light） ── */
+[data-theme="zine"][data-color-mode="light"] {
+	color-scheme: light;
+
+	--zine-paper-fg: var(--color-ink-900);
+	--zine-paper-fg-2: var(--color-ink-700);
+	--zine-paper-fg-3: var(--color-ink-500);
+	--zine-shadow-ink: var(--color-kraft-900);
+	--zine-active-ink: var(--color-ink-900);
+	--zine-ink-border: var(--color-kraft-900);
+
+	--zine-desk-fg: var(--color-ink-900);
+	--zine-desk-muted: color-mix(in srgb, var(--color-ink-700), var(--color-ink-500) 35%);
+	--zine-desk-dash: color-mix(in srgb, var(--color-kraft-700), transparent 60%);
+	--zine-chrome-bg: color-mix(in srgb, var(--color-linen-100), transparent 10%);
+	--zine-chrome-hover: color-mix(in srgb, var(--color-kraft-700), transparent 90%);
+	--zine-chrome-btn-bg: color-mix(in srgb, var(--color-cream-50), transparent 20%);
+	--zine-chrome-btn-border: color-mix(in srgb, var(--color-kraft-900), transparent 64%);
+	--zine-chrome-btn-hover: var(--color-butter-100);
+
+	--theme-page-bg: radial-gradient(
+			ellipse 66% 52% at 14% 8%,
+			color-mix(in srgb, var(--color-butter-100), transparent 16%) 0%,
+			transparent 62%
+		),
+		radial-gradient(
+			ellipse 58% 48% at 88% 84%,
+			color-mix(in srgb, var(--color-kraft-300), transparent 36%) 0%,
+			transparent 64%
+		),
+		linear-gradient(
+			166deg,
+			var(--color-kraft-100) 0%,
+			var(--color-kraft-150) 54%,
+			var(--color-kraft-250) 100%
+		);
+
+	--theme-card-bg: var(--color-cream-50);
+	--theme-surface-2: var(--color-cream-150);
+	--theme-field-bg: var(--color-white);
+	--theme-card-border: var(--color-kraft-900);
+	--hairline: color-mix(in srgb, var(--color-kraft-900), transparent 82%);
+
+	--card-paper-dot-color: color-mix(in srgb, var(--color-kraft-700), transparent 85%);
+	--card-surface-emphasis-bg: linear-gradient(
+		145deg,
+		var(--color-walnut-800) 0%,
+		var(--color-walnut-900) 100%
+	);
+	--card-surface-emphasis-fg: var(--color-cream-50);
+	--card-surface-emphasis-border: color-mix(
+		in srgb,
+		var(--color-butter-300),
+		var(--color-walnut-800) 62%
+	);
+
+	--theme-button-bg: var(--color-butter-300);
+	--theme-button-fg: var(--color-ink-900);
+	--theme-button-border: var(--color-kraft-900);
+	--theme-button-shadow: 3px 3px 0 var(--color-kraft-900);
+
+	--shadow-card: 0 12px 26px -10px color-mix(in srgb, var(--color-kraft-900), transparent 80%), 4px
+		4px 0 color-mix(in srgb, var(--color-kraft-900), transparent 88%);
+	--shadow-card-hover: 0 16px 32px -10px color-mix(in srgb, var(--color-kraft-900), transparent 72%),
+		4px 4px 0 color-mix(in srgb, var(--color-kraft-900), transparent 80%);
+	--zine-card-stack-shadow:
+		3px 3px 0 0 var(--color-cream-150),
+		4.5px 4.5px 0 0 var(--color-kraft-900),
+		7.5px 7.5px 0 0 var(--color-kraft-250),
+		9px 9px 0 0 var(--color-kraft-900),
+		0 14px 26px -10px color-mix(in srgb, var(--color-kraft-900), transparent 70%);
+}
+
+/* ── 克制档（calm）：收平硬影、倾角与点阵噪点 ── */
+[data-theme="zine"][data-expressiveness="calm"] {
+	--ease-interactive: var(--ease-out);
+	--shadow-card: 0 2px 10px color-mix(in srgb, var(--color-black), transparent 86%);
+	--shadow-card-hover: 0 6px 18px color-mix(in srgb, var(--color-black), transparent 80%);
+	--zine-card-stack-shadow: var(--shadow-card);
+	--theme-button-shadow: none;
+	--zine-shadow-ctrl: none;
+	--zine-shadow-btn-hover: none;
+	--zine-washi-filter: none;
+	--zine-tilt-btn: none;
+	--zine-tilt-pill: none;
+	--zine-tilt-stamp: none;
+	--zine-hover-btn: none;
+	--zine-active-btn: scale(0.98);
+	--card-paper-dot-color: transparent;
+	--progress-bar-bg: var(--color-primary);
+}
+
+/* ── 手账视觉原语类 ── */
+.zine-desk {
+	font-family: var(--font-family-body);
+	background: var(--theme-page-bg);
+	color: var(--zine-desk-fg);
+}
+
+.zine-chrome {
+	background: var(--zine-chrome-bg);
+	color: var(--zine-desk-fg);
+	backdrop-filter: blur(12px);
+}
+
+@media (min-width: 1024px) {
+	.zine-sidebar {
+		border-right: var(--border-width-ink) dashed var(--zine-desk-dash);
+	}
+
+	[data-expressiveness="calm"] .zine-sidebar {
+		border-right-style: solid;
+		border-right-width: 1px;
+	}
+}
+
+.zine-chrome select {
+	background-color: var(--zine-chrome-btn-bg);
+	color: var(--zine-desk-fg);
+}
+
+.zine-chrome select option {
+	background-color: var(--theme-card-bg);
+	color: var(--zine-paper-fg);
+}
+
+.zine-chrome select:focus-visible {
+	outline: 2px solid var(--color-primary);
+	outline-offset: 1px;
+}
+
+.zine-header {
+	border-bottom: var(--border-width-ink) dashed var(--zine-desk-dash);
+}
+
+.zine-desk-divider-bottom {
+	border-bottom: var(--border-width-ink) dashed var(--zine-desk-dash);
+}
+
+.zine-desk-divider-top {
+	border-top: var(--border-width-ink) dashed var(--zine-desk-dash);
+}
+
+[data-expressiveness="calm"] .zine-header,
+[data-expressiveness="calm"] .zine-desk-divider-bottom {
+	border-bottom-style: solid;
+	border-bottom-width: 1px;
+}
+
+[data-expressiveness="calm"] .zine-desk-divider-top {
+	border-top-style: solid;
+	border-top-width: 1px;
+}
+
+.zine-nav-item {
+	color: var(--zine-desk-muted);
+	transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast)
+		var(--ease-out), transform var(--duration-normal) var(--ease-interactive);
+}
+
+.zine-nav-item:hover {
+	background: var(--zine-chrome-hover);
+	color: var(--zine-desk-fg);
+}
+
+.zine-nav-item.is-active {
+	color: var(--zine-active-ink);
+	font-weight: 800;
+	background-color: var(--color-butter-300);
+	background-image: repeating-linear-gradient(
+		-45deg,
+		var(--color-butter-300),
+		var(--color-butter-300) 8px,
+		color-mix(in srgb, var(--color-white), transparent 55%) 8px,
+		color-mix(in srgb, var(--color-white), transparent 55%) 16px
+	);
+	clip-path: polygon(
+		0 6%,
+		2.5% 0,
+		97.5% 0,
+		100% 8%,
+		98.5% 50%,
+		100% 92%,
+		97.5% 100%,
+		2.5% 100%,
+		0 92%,
+		1.5% 50%
+	);
+	transform: var(--zine-tilt-pill);
+	filter: var(--zine-washi-filter);
+}
+
+[data-expressiveness="calm"] .zine-nav-item.is-active {
+	background-image: none;
+	clip-path: none;
+	border-radius: 8px;
+}
+
+.zine-paper-card {
+	color-scheme: light;
+	background-color: var(--theme-card-bg);
+	background-image: radial-gradient(var(--card-paper-dot-color) 1px, transparent 1px);
+	background-size: var(--card-paper-dot-size) var(--card-paper-dot-size);
+	border: var(--border-width-ink) solid var(--theme-card-border);
+	border-radius: 14px;
+	box-shadow: var(--zine-card-stack-shadow);
+	color: var(--zine-paper-fg);
+}
+
+.zine-clean-paper {
+	color-scheme: light;
+	background-color: var(--theme-field-bg);
+	border: var(--border-width-ink) solid color-mix(in srgb, var(--zine-ink-border), transparent 22%);
+	border-radius: 12px;
+	color: var(--zine-paper-fg);
+}
+
+.zine-paper-card select,
+.zine-clean-paper select,
+.zine-note-card select {
+	background-color: var(--theme-field-bg);
+	color: var(--zine-paper-fg);
+}
+
+.zine-paper-card input:focus-visible,
+.zine-paper-card select:focus-visible,
+.zine-paper-card textarea:focus-visible,
+.zine-clean-paper input:focus-visible,
+.zine-clean-paper select:focus-visible,
+.zine-clean-paper textarea:focus-visible {
+	outline: 2px solid var(--color-primary);
+	outline-offset: 1px;
+}
+
+.zine-emphasis-card {
+	background: var(--card-surface-emphasis-bg);
+	border: var(--border-width-ink) solid var(--card-surface-emphasis-border);
+	border-radius: 14px;
+	box-shadow: var(--shadow-card);
+	color: var(--card-surface-emphasis-fg);
+}
+
+.zine-note-card {
+	color-scheme: light;
+	background-color: var(--color-butter-100);
+	border: var(--border-width-ink) solid var(--zine-ink-border);
+	border-radius: 14px;
+	box-shadow: var(--shadow-card);
+	color: var(--color-ink-900);
+}
+
+.zine-metric-card {
+	background-color: var(--theme-card-bg);
+	background-image: radial-gradient(var(--card-paper-dot-color) 1px, transparent 1px);
+	background-size: var(--card-paper-dot-size) var(--card-paper-dot-size);
+	border: var(--border-width-ink) solid var(--theme-card-border);
+	border-left-width: 4px;
+	border-radius: 14px;
+	box-shadow: var(--shadow-card);
+	color: var(--zine-paper-fg);
+	transition: transform var(--duration-normal) var(--ease-interactive), box-shadow
+		var(--duration-fast) var(--ease-out);
+}
+
+.zine-metric-card:hover {
+	transform: translateY(-2px);
+	box-shadow: var(--shadow-card-hover);
+}
+
+[data-expressiveness="calm"] .zine-metric-card:hover {
+	transform: none;
+}
+
+.zine-metric-num {
+	font-family: var(--font-family-numeric);
+	font-weight: 800;
+	font-variant-numeric: tabular-nums lining-nums;
+}
+
+.zine-metric-icon {
+	border: var(--border-width-ink) solid var(--zine-ink-border);
+	border-radius: 10px;
+	box-shadow: var(--zine-shadow-ctrl);
+}
+
+.zine-dashed-bottom {
+	border-bottom: 1.5px dashed var(--hairline);
+}
+
+.zine-dashed-top {
+	border-top: 1.5px dashed var(--hairline);
+}
+
+[data-expressiveness="calm"] .zine-dashed-bottom {
+	border-bottom: 1px solid var(--hairline);
+}
+
+[data-expressiveness="calm"] .zine-dashed-top {
+	border-top: 1px solid var(--hairline);
+}
+
+.zine-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	font-weight: 700;
+	border-radius: 10px;
+	border: var(--border-width-ink) solid var(--zine-ink-border);
+	cursor: pointer;
+	transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast)
+		var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), transform
+		var(--duration-normal) var(--ease-interactive);
+}
+
+.zine-btn:disabled {
+	opacity: 0.48;
+	cursor: not-allowed;
+	transform: none;
+	box-shadow: none;
+}
+
+.zine-btn-primary {
+	background: var(--theme-button-bg);
+	color: var(--theme-button-fg);
+	border-color: var(--theme-button-border);
+	box-shadow: var(--theme-button-shadow);
+	transform: var(--zine-tilt-btn);
+}
+
+.zine-btn-primary:hover:not(:disabled) {
+	transform: var(--zine-hover-btn);
+	box-shadow: var(--zine-shadow-btn-hover);
+}
+
+.zine-btn-primary:active:not(:disabled) {
+	transform: var(--zine-active-btn);
+	box-shadow: none;
+}
+
+.zine-btn-default {
+	background: var(--theme-field-bg);
+	color: var(--zine-paper-fg);
+	box-shadow: var(--zine-shadow-ctrl);
+}
+
+.zine-btn-default:hover:not(:disabled) {
+	background: var(--color-butter-100);
+	transform: translate(-1px, -1px);
+}
+
+.zine-btn-danger {
+	background: var(--color-vermilion-600);
+	color: var(--color-cream-50);
+	box-shadow: var(--zine-shadow-ctrl);
+}
+
+.zine-btn-danger:hover:not(:disabled) {
+	background: var(--color-vermilion-700);
+	transform: translate(-1px, -1px);
+}
+
+[data-expressiveness="calm"] .zine-btn-default:hover:not(:disabled),
+[data-expressiveness="calm"] .zine-btn-danger:hover:not(:disabled) {
+	transform: none;
+}
+
+.zine-btn-chrome {
+	background: var(--zine-chrome-btn-bg);
+	color: var(--zine-desk-fg);
+	border: 1px solid var(--zine-chrome-btn-border);
+	box-shadow: none;
+}
+
+.zine-btn-chrome:hover:not(:disabled) {
+	background: var(--zine-chrome-btn-hover);
+	border-color: var(--color-butter-300);
+}
+
+.zine-stamp {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	font-size: 11px;
+	font-weight: 800;
+	border-radius: 4px;
+	border: var(--border-width-ink) solid currentColor;
+	transform: var(--zine-tilt-stamp);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor, transparent 64%);
+}
+
+.zine-ticket {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 10px;
+	font-size: 11px;
+	font-weight: 800;
+	border-radius: 4px;
+	background: var(--color-kraft-100);
+	color: var(--color-kraft-900);
+	border: 1.5px solid var(--color-kraft-700);
+}
+
+.zine-progress-track {
+	background: color-mix(in srgb, var(--zine-ink-border), transparent 84%);
+	border: 1px solid color-mix(in srgb, var(--zine-ink-border), transparent 55%);
+	border-radius: 999px;
+	overflow: hidden;
+}
+
+.zine-emphasis-card .zine-progress-track {
+	background: color-mix(in srgb, var(--card-surface-emphasis-fg), transparent 82%);
+	border-color: color-mix(in srgb, var(--card-surface-emphasis-fg), transparent 58%);
+}
+
+.zine-table-body > tr + tr {
+	border-top: 1px solid var(--hairline);
+}
+
+.zine-progress-fill {
+	background: var(--progress-bar-bg);
+	border-radius: 999px;
+	transition: width 240ms var(--ease-out);
+}
+
+.zine-row:hover {
+	background: color-mix(in srgb, var(--color-primary), transparent 90%);
+}

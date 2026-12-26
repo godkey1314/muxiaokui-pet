@@ -1,0 +1,5 @@
+# TTS-only (GPU) dependencies, installed together with requirements-base.txt and hardware-matched
+# torch/torchaudio wheels into .venv-tts (see backend/internal/voiceplan).
+# Pinned: transformers>=5.24 breaks qwen-tts-hf (MimiModel.upsample becomes read-only property).
+faster-qwen3-tts==0.5.4
+transformers==5.15.1

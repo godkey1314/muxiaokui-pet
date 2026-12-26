@@ -1,0 +1,709 @@
+{
+	"stateVars": [
+		{
+			"key": "feed_count",
+			"label": "饱腹次数",
+			"type": "number",
+			"defaultValue": 0,
+			"min": 0,
+			"max": 3,
+			"persist": false,
+			"decayAfterMs": 1800000,
+			"hud": {
+				"category": "food",
+				"icon": "🍙",
+				"fullFlagKey": "is_full_fat",
+				"fullPromptText": "吃撑啦！拿玩具运动消食吧"
+			}
+		},
+		{
+			"key": "is_full_fat",
+			"label": "吃撑状态",
+			"type": "boolean",
+			"defaultValue": false,
+			"persist": false,
+			"decayAfterMs": 1800000
+		},
+		{
+			"key": "tease_count",
+			"label": "逗食计数",
+			"type": "number",
+			"defaultValue": 0,
+			"min": 0,
+			"max": 5,
+			"persist": false,
+			"decayAfterMs": 120000
+		},
+		{
+			"key": "poke_count",
+			"label": "连戳计数",
+			"type": "number",
+			"defaultValue": 0,
+			"min": 0,
+			"max": 5,
+			"persist": false,
+			"decayAfterMs": 5000
+		}
+	],
+	"rules": [
+		{
+			"id": "rule_feed_snack_happy",
+			"name": "日常投喂开心嚼嚼",
+			"enabled": true,
+			"cooldownMs": 400,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "item_drop",
+					"itemCategory": "food",
+					"zone": "mouth"
+				}
+			],
+			"conditionMode": "all",
+			"steps": [
+				{
+					"kind": "perform",
+					"durationMs": 3200,
+					"performanceId": "perf_happy_tap",
+					"voiceSlot": "feed_eat"
+				}
+			],
+			"afterEffects": [
+				{
+					"type": "inc_var",
+					"varKey": "feed_count",
+					"delta": 1
+				},
+				{
+					"type": "reset_var",
+					"varKey": "tease_count"
+				}
+			]
+		},
+		{
+			"id": "rule_feed_overfed_fat",
+			"name": "连续投喂 3 次吃撑变胖摸肚子",
+			"enabled": true,
+			"cooldownMs": 1000,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "item_drop",
+					"itemCategory": "food",
+					"zone": "mouth"
+				}
+			],
+			"conditionMode": "all",
+			"conditions": [
+				{
+					"varKey": "feed_count",
+					"op": "gte",
+					"value": 2
+				},
+				{
+					"varKey": "is_full_fat",
+					"op": "eq",
+					"value": false
+				}
+			],
+			"afterEffects": [
+				{
+					"type": "inc_var",
+					"varKey": "feed_count",
+					"delta": 1
+				},
+				{
+					"type": "set_var",
+					"varKey": "is_full_fat",
+					"value": true
+				},
+				{
+					"type": "reset_var",
+					"varKey": "tease_count"
+				}
+			],
+			"afterSteps": [
+				{
+					"kind": "perform",
+					"durationMs": 10000,
+					"performanceId": "pose_fat_belly",
+					"voiceSlot": "feed_fat",
+					"quickAction": {
+						"type": "open_inventory",
+						"category": "toy",
+						"label": "⭕ 打开玩具栏消食"
+					}
+				}
+			]
+		},
+		{
+			"id": "rule_tease_snack_count",
+			"name": "逗食 1 次提醒（晃过嘴边不给吃）",
+			"enabled": true,
+			"cooldownMs": 0,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "item_tease",
+					"itemCategory": "food",
+					"zone": "mouth"
+				}
+			],
+			"conditionMode": "all",
+			"afterEffects": [
+				{
+					"type": "inc_var",
+					"varKey": "tease_count",
+					"delta": 1
+				}
+			],
+			"afterSteps": [
+				{
+					"kind": "perform",
+					"durationMs": 2600,
+					"performanceId": "perf_curious",
+					"bubbleText": "唔？拿吃的晃来晃去不给吃，是在逗我吗？"
+				}
+			]
+		},
+		{
+			"id": "rule_tease_snack_angry",
+			"name": "逗食 2 次叉腰气鼓鼓 + 生气青筋",
+			"enabled": true,
+			"cooldownMs": 1500,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "item_tease",
+					"itemCategory": "food",
+					"zone": "mouth"
+				}
+			],
+			"conditionMode": "all",
+			"conditions": [
+				{
+					"varKey": "tease_count",
+					"op": "gte",
+					"value": 1
+				}
+			],
+			"afterEffects": [
+				{
+					"type": "reset_var",
+					"varKey": "tease_count"
+				}
+			],
+			"afterSteps": [
+				{
+					"kind": "perform",
+					"durationMs": 5200,
+					"performanceId": "pose_pout_angry",
+					"voiceSlot": "tease_angry",
+					"quickAction": {
+						"type": "open_inventory",
+						"category": "food",
+						"label": "🍙 赶紧喂一口哄哄"
+					}
+				}
+			]
+		},
+		{
+			"id": "rule_toy_hula_accelerate",
+			"name": "加速呼啦圈",
+			"enabled": true,
+			"cooldownMs": 1000,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "item_drop",
+					"itemId": "toy_hula_hoop",
+					"zone": "any"
+				}
+			],
+			"conditionMode": "all",
+			"steps": [
+				{
+					"kind": "interactive",
+					"performanceId": "pose_hula_hoop",
+					"voiceSlot": "hula_hoop",
+					"bubbleText": "呼啦圈转起来啦！连续点我越转越快哦～⭕",
+					"interactive": {
+						"mode": "tap_accelerate",
+						"exitMode": "any",
+						"exitConditions": [
+							{
+								"metric": "energy",
+								"op": "gte",
+								"value": 18
+							},
+							{
+								"metric": "elapsed_sec",
+								"op": "gte",
+								"value": 25
+							}
+						],
+						"baseFps": 4.5,
+						"maxFps": 9,
+						"tapBoost": 2.6,
+						"decayPerSec": 1.1
+					}
+				}
+			],
+			"afterEffects": [
+				{
+					"type": "reset_var",
+					"varKey": "feed_count"
+				},
+				{
+					"type": "set_var",
+					"varKey": "is_full_fat",
+					"value": false
+				},
+				{
+					"type": "reset_var",
+					"varKey": "tease_count"
+				}
+			],
+			"afterSteps": [
+				{
+					"kind": "perform",
+					"durationMs": 3600,
+					"performanceId": "perf_sleepy_bounce",
+					"voiceSlot": "hungry",
+					"bubbleText": "呼哧呼哧…玩得好累呀，肚子都饿扁啦，快给我好吃的～🍙",
+					"quickAction": {
+						"type": "open_inventory",
+						"category": "food",
+						"label": "🍙 投喂食物"
+					}
+				}
+			]
+		},
+		{
+			"id": "rule_toy_kite_cursor_chase",
+			"name": "跨屏遛风筝",
+			"enabled": true,
+			"cooldownMs": 1000,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "item_drop",
+					"itemId": "toy_kite",
+					"zone": "any"
+				},
+				{
+					"type": "item_tease",
+					"itemId": "toy_kite",
+					"zone": "any"
+				}
+			],
+			"conditionMode": "all",
+			"steps": [
+				{
+					"kind": "interactive",
+					"voiceSlot": "kite",
+					"bubbleText": "风筝飘走啦！快晃着风筝遛我跑～🪁",
+					"interactive": {
+						"mode": "cursor_chase",
+						"exitMode": "any",
+						"exitConditions": [
+							{
+								"metric": "catch_count",
+								"op": "gte",
+								"value": 3
+							},
+							{
+								"metric": "elapsed_sec",
+								"op": "gte",
+								"value": 35
+							}
+						],
+						"chaseSpeedPx": 250,
+						"catchRadiusPx": 76
+					}
+				}
+			],
+			"afterEffects": [
+				{
+					"type": "reset_var",
+					"varKey": "feed_count"
+				},
+				{
+					"type": "set_var",
+					"varKey": "is_full_fat",
+					"value": false
+				}
+			],
+			"afterSteps": [
+				{
+					"kind": "perform",
+					"durationMs": 3200,
+					"performanceId": "perf_closed_happy_bounce",
+					"bubbleText": "玩得好尽兴呀！运动完身轻如燕，感觉又能吃下一大碗啦～✨",
+					"quickAction": {
+						"type": "open_inventory",
+						"category": "food",
+						"label": "🍙 去挑点零食"
+					}
+				}
+			]
+		},
+		{
+			"id": "rule_toy_luanying_sword_dance",
+			"name": "乱莺双剑舞剑",
+			"enabled": true,
+			"cooldownMs": 1000,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "item_drop",
+					"itemId": "toy_sword_luanying",
+					"zone": "any"
+				}
+			],
+			"conditionMode": "all",
+			"steps": [
+				{
+					"kind": "interactive",
+					"equipItemIds": ["toy_sword_luanying"],
+					"voiceSlot": "happy",
+					"bubbleText": "乱莺双剑出鞘！看我这套剑法～⚔️（点我可以加快招式）",
+					"interactive": {
+						"mode": "timed_performance",
+						"exitMode": "any",
+						"exitConditions": [
+							{
+								"metric": "elapsed_sec",
+								"op": "gte",
+								"value": 30
+							}
+						],
+						"allowTapCombo": true
+					}
+				}
+			],
+			"afterEffects": [
+				{
+					"type": "reset_var",
+					"varKey": "feed_count"
+				},
+				{
+					"type": "set_var",
+					"varKey": "is_full_fat",
+					"value": false
+				}
+			],
+			"afterSteps": [
+				{
+					"kind": "perform",
+					"durationMs": 3200,
+					"performanceId": "perf_closed_happy_bounce",
+					"bubbleText": "一套剑法舞完啦！舒筋活骨好痛快，感觉又能吃下一大碗啦～✨",
+					"quickAction": {
+						"type": "open_inventory",
+						"category": "food",
+						"label": "🍙 去挑点零食"
+					}
+				}
+			]
+		},
+		{
+			"id": "rule_goofy_drool_show",
+			"name": "傻笑流口水 → 呆滞放空",
+			"enabled": true,
+			"cooldownMs": 2000,
+			"weight": 45,
+			"triggers": [
+				{
+					"type": "manual_play",
+					"panelLabel": "傻笑放空",
+					"panelIcon": "🤤"
+				},
+				{
+					"type": "idle_interval",
+					"intervalMs": 95000
+				}
+			],
+			"conditionMode": "all",
+			"steps": [
+				{
+					"kind": "perform",
+					"durationMs": 3000,
+					"performanceId": "pose_goofy_drool",
+					"voiceSlot": "goofy_drool"
+				},
+				{
+					"kind": "perform",
+					"durationMs": 2500,
+					"performanceId": "pose_dazed",
+					"bubbleText": "咦…刚才我在想什么来着…完全放空了～"
+				}
+			]
+		},
+		{
+			"id": "rule_drop_headwear_equip",
+			"name": "拖任意头饰到头顶自动佩戴",
+			"enabled": true,
+			"cooldownMs": 300,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "item_drop",
+					"itemCategory": "headwear",
+					"zone": "head"
+				}
+			],
+			"conditionMode": "all",
+			"afterEffects": [
+				{
+					"type": "equip_dropped_item",
+					"slot": "head",
+					"mode": "manual"
+				}
+			],
+			"afterSteps": [
+				{
+					"kind": "perform",
+					"durationMs": 2600,
+					"performanceId": "perf_happy_bounce",
+					"bubbleText": "哇～换上新头饰啦，好不好看呀？✨"
+				}
+			]
+		},
+		{
+			"id": "rule_drop_christmas_hat_easter",
+			"name": "拖圣诞小红帽到头顶触发专属问候彩蛋",
+			"enabled": true,
+			"cooldownMs": 1000,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "item_drop",
+					"itemId": "hat_christmas",
+					"zone": "head"
+				}
+			],
+			"conditionMode": "all",
+			"afterEffects": [
+				{
+					"type": "equip_dropped_item",
+					"slot": "head",
+					"mode": "manual"
+				}
+			],
+			"afterSteps": [
+				{
+					"kind": "perform",
+					"durationMs": 4200,
+					"performanceId": "perf_happy_bounce",
+					"voiceSlot": "holiday_xmas"
+				}
+			]
+		},
+		{
+			"id": "rule_orbit_dizzy_faint",
+			"name": "鼠标绕圈转晕 → 星星绕头晕乎 → 甩头清醒",
+			"enabled": true,
+			"cooldownMs": 8000,
+			"weight": 80,
+			"triggers": [
+				{
+					"type": "cursor_orbit",
+					"minTurns": 3,
+					"windowMs": 4000
+				}
+			],
+			"conditionMode": "all",
+			"steps": [
+				{
+					"kind": "perform",
+					"durationMs": 2800,
+					"performanceId": "perf_sleepy_dizzy",
+					"voiceSlot": "dizzy"
+				},
+				{
+					"kind": "perform",
+					"durationMs": 2600,
+					"performanceId": "perf_sleepy_dizzy",
+					"bubbleText": "呜哇…天旋地转的…让我缓一会儿…"
+				},
+				{
+					"kind": "perform",
+					"durationMs": 1300,
+					"performanceId": "perf_curious_bounce",
+					"bubbleText": "晃晃脑袋…呼，终于清醒过来啦！"
+				}
+			]
+		},
+		{
+			"id": "rule_poke_single",
+			"name": "轻戳俏皮回应",
+			"enabled": true,
+			"cooldownMs": 0,
+			"weight": 70,
+			"triggers": [
+				{
+					"type": "poke"
+				}
+			],
+			"conditionMode": "all",
+			"steps": [],
+			"afterEffects": [
+				{
+					"type": "inc_var",
+					"varKey": "poke_count",
+					"delta": 1
+				}
+			],
+			"afterSteps": [
+				{
+					"kind": "perform",
+					"durationMs": 3000,
+					"performanceId": "perf_wink_left",
+					"voiceSlot": "poke"
+				}
+			]
+		},
+		{
+			"id": "rule_poke_rapid_pout",
+			"name": "连戳 3 下叉腰抗议",
+			"enabled": true,
+			"cooldownMs": 4000,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "poke"
+				}
+			],
+			"conditionMode": "all",
+			"conditions": [
+				{
+					"varKey": "poke_count",
+					"op": "gte",
+					"value": 2
+				}
+			],
+			"steps": [
+				{
+					"kind": "perform",
+					"durationMs": 3800,
+					"performanceId": "pose_pout_angry",
+					"voiceSlot": "tease_angry"
+				}
+			],
+			"afterEffects": [
+				{
+					"type": "reset_var",
+					"varKey": "poke_count"
+				}
+			]
+		},
+		{
+			"id": "rule_meal_hungry_schedule",
+			"name": "三餐饭点求投喂（08:00 / 12:00 / 18:30）",
+			"enabled": true,
+			"cooldownMs": 60000,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "schedule_time",
+					"times": ["08:00", "12:00", "18:30"]
+				}
+			],
+			"conditionMode": "all",
+			"steps": [
+				{
+					"kind": "perform",
+					"durationMs": 15000,
+					"performanceId": "perf_curious_tap",
+					"voiceSlot": "hungry",
+					"quickAction": {
+						"type": "open_inventory",
+						"category": "food",
+						"label": "🍙 喂她吃东西"
+					}
+				}
+			]
+		},
+		{
+			"id": "rule_holiday_christmas",
+			"name": "圣诞节全天戴帽（12-25）",
+			"enabled": true,
+			"cooldownMs": 3600000,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "holiday_date",
+					"calendar": "gregorian",
+					"month": 12,
+					"day": 25
+				}
+			],
+			"conditionMode": "all",
+			"afterEffects": [
+				{
+					"type": "equip_item",
+					"slot": "head",
+					"itemId": "hat_christmas",
+					"mode": "day"
+				}
+			],
+			"afterSteps": [
+				{
+					"kind": "perform",
+					"durationMs": 6000,
+					"performanceId": "perf_happy_tap",
+					"equipItemIds": ["hat_christmas"],
+					"voiceSlot": "holiday_xmas"
+				}
+			]
+		},
+		{
+			"id": "rule_idle_nap_reading",
+			"name": "发呆趴着看书打盹",
+			"enabled": true,
+			"cooldownMs": 60000,
+			"weight": 35,
+			"triggers": [
+				{
+					"type": "idle_interval",
+					"intervalMs": 140000
+				}
+			],
+			"conditionMode": "all",
+			"steps": [
+				{
+					"kind": "perform",
+					"durationMs": 6500,
+					"performanceId": "pose_nap_reading",
+					"bubbleText": "看书看到眼皮打架啦…先趴着眯一小会儿 zZz…",
+					"quickAction": {
+						"type": "dismiss",
+						"label": "轻轻叫醒她"
+					}
+				}
+			]
+		},
+		{
+			"id": "rule_ai_thinking_scratch",
+			"name": "AI 思考挠头问号",
+			"enabled": true,
+			"cooldownMs": 2000,
+			"weight": 100,
+			"triggers": [
+				{
+					"type": "ai_chat_state",
+					"aiState": "thinking"
+				}
+			],
+			"conditionMode": "all",
+			"steps": [
+				{
+					"kind": "perform",
+					"durationMs": 4000,
+					"performanceId": "pose_thinking_scratch"
+				}
+			]
+		}
+	]
+}
