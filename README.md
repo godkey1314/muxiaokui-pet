@@ -116,6 +116,6 @@ git tag v0.1.0 && git push origin v0.1.0
 - **第三方声明**：前端静态包含的 `live2dcubismcore.min.js` 版权归 Live2D Inc. 所有，使用与再分发须遵守 Live2D 官方 SDK 许可条款；同人展示形象之原始版权归原版权方与权利人所有。
 - 完整架构设计、功能蓝图与部署运维手册请参阅 [doc/README.md](doc/README.md)。
 
-欢迎加入QQ群分享交流：
+欢迎加入QQ群分享交流，提供完整沐小葵模型包以及语音包，因体积过大不便直接在git分享：
 <img height="400" alt="QQ 交流群二维码" src="https://github.com/user-attachments/assets/195f7d4d-f395-4a25-8e8b-3e57893301c2" />
 
