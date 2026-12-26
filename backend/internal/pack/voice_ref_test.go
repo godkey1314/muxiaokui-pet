@@ -156,8 +156,12 @@ func TestSaveVoiceReferenceAudioStoresTestVoiceWithoutTouchingActivePack(t *test
 	if err != nil {
 		t.Fatalf("ResolveActiveVoice after ClearTestVoice: %v", err)
 	}
-	if ref3.RefAudioPath != filepath.Join(packDir, "ref.wav") || ref3.RefText != "默认参考" {
-		t.Fatalf("expected fallback to pack ref after clear, got %+v", ref3)
+	wantRefPath := filepath.Join(packDir, "ref.wav")
+	if resolved, evalErr := filepath.EvalSymlinks(wantRefPath); evalErr == nil {
+		wantRefPath = resolved
+	}
+	if ref3.RefAudioPath != wantRefPath || ref3.RefText != "默认参考" {
+		t.Fatalf("expected fallback to pack ref after clear, got %+v (want %q)", ref3, wantRefPath)
 	}
 	clearedView, err := loader.GetActivePackView(ctx)
 	if err != nil || clearedView.HasTestVoice || !clearedView.HasRefAudio {

@@ -142,14 +142,27 @@ func newMockDSHServer(t *testing.T) (*httptest.Server, func()) {
 	var (
 		wsMu    sync.Mutex
 		wsConns []*websocket.Conn
+		wsReady = make(chan struct{}, 16)
 	)
 	closeAllWS := func() {
-		wsMu.Lock()
-		conns := append([]*websocket.Conn(nil), wsConns...)
-		wsConns = nil
-		wsMu.Unlock()
-		for _, c := range conns {
-			_ = c.Close(websocket.StatusGoingAway, "simulated drop")
+		deadline := time.After(3 * time.Second)
+		for {
+			wsMu.Lock()
+			if len(wsConns) > 0 {
+				conns := append([]*websocket.Conn(nil), wsConns...)
+				wsConns = nil
+				wsMu.Unlock()
+				for _, c := range conns {
+					_ = c.Close(websocket.StatusGoingAway, "simulated drop")
+				}
+				return
+			}
+			wsMu.Unlock()
+			select {
+			case <-wsReady:
+			case <-deadline:
+				return
+			}
 		}
 	}
 
@@ -166,6 +179,10 @@ func newMockDSHServer(t *testing.T) (*httptest.Server, func()) {
 			wsMu.Lock()
 			wsConns = append(wsConns, conn)
 			wsMu.Unlock()
+			select {
+			case wsReady <- struct{}{}:
+			default:
+			}
 			defer conn.CloseNow()
 			for {
 				if _, _, err := conn.Read(r.Context()); err != nil {

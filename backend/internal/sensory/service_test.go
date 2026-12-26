@@ -573,8 +573,12 @@ func TestWarmupLocalVoiceResolvesInstalledAssetsAndMatchesSTTLanguage(t *testing
 	if got.TTSModelDir != filepath.Join(root, "models", "tts") {
 		t.Fatalf("unexpected TTSModelDir: %q", got.TTSModelDir)
 	}
-	if got.RefAudioPath != refPath || got.RefText != "今天风很轻" {
-		t.Fatalf("unexpected ref voice: path=%q text=%q", got.RefAudioPath, got.RefText)
+	wantRefPath := refPath
+	if resolved, evalErr := filepath.EvalSymlinks(refPath); evalErr == nil {
+		wantRefPath = resolved
+	}
+	if got.RefAudioPath != wantRefPath || got.RefText != "今天风很轻" {
+		t.Fatalf("unexpected ref voice: path=%q text=%q (want %q)", got.RefAudioPath, got.RefText, wantRefPath)
 	}
 	if got.STTModelDir != filepath.Join(root, "models", "stt") {
 		t.Fatalf("unexpected STTModelDir: %q", got.STTModelDir)
