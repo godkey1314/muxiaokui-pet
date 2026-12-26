@@ -4,6 +4,7 @@ param(
     [string]$Version,
     [Parameter(Mandatory = $true)]
     [string]$BaseURL,
+    [string[]]$MirrorBaseURLs = @(),
     [switch]$FlatLayout,
     [string]$Channel = "release",
     [string]$FallbackPageURL = "",
@@ -117,6 +118,14 @@ function Extract-ChangelogSection {
 }
 
 $baseTrimmed = Assert-PublicHttpsUrl -RawUrl $BaseURL -ParamName "BaseURL"
+$cleanMirrorBases = New-Object System.Collections.Generic.List[string]
+foreach ($rawMirror in $MirrorBaseURLs) {
+    if ([string]::IsNullOrWhiteSpace($rawMirror)) { continue }
+    $validMirror = Assert-PublicHttpsUrl -RawUrl $rawMirror -ParamName "MirrorBaseURLs"
+    if ($validMirror -ne $baseTrimmed -and -not $cleanMirrorBases.Contains($validMirror)) {
+        $cleanMirrorBases.Add($validMirror)
+    }
+}
 $cleanFallbackUrl = ""
 if (-not [string]::IsNullOrWhiteSpace($FallbackPageURL)) {
     $cleanFallbackUrl = Assert-PublicHttpsUrl -RawUrl $FallbackPageURL -ParamName "FallbackPageURL"
@@ -321,10 +330,18 @@ foreach ($spec in $pkgSpecs) {
     $componentHashes[$spec.Kind] = $contentSha
 
     $pkgUrl = if ($FlatLayout) { "$baseTrimmed/$($spec.FileName)" } else { "$baseTrimmed/$cleanVersion/$($spec.FileName)" }
+    $pkgUrls = New-Object System.Collections.Generic.List[string]
+    $pkgUrls.Add($pkgUrl)
+    foreach ($mb in $cleanMirrorBases) {
+        $mirrorPkgUrl = if ($FlatLayout) { "$mb/$($spec.FileName)" } else { "$mb/$cleanVersion/$($spec.FileName)" }
+        if (-not $pkgUrls.Contains($mirrorPkgUrl)) {
+            $pkgUrls.Add($mirrorPkgUrl)
+        }
+    }
     $manifestPackages.Add([ordered]@{
         id            = $spec.ID
         kind          = $spec.Kind
-        urls          = @($pkgUrl)
+        urls          = [string[]]@($pkgUrls.ToArray())
         sha256        = $zipSha
         sizeBytes     = $size
         contentSha256 = $contentSha

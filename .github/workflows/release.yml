@@ -121,6 +121,7 @@ jobs:
         shell: pwsh
         env:
           UPDATE_FALLBACK_URL: ${{ vars.MUXIAOKUI_UPDATE_FALLBACK_URL }}
+          R2_PUBLIC_URL: ${{ vars.MUXIAOKUI_R2_PUBLIC_URL }}
         run: |
           $ErrorActionPreference = "Stop"
           $primaryUrl = "https://github.com/${{ github.repository }}/releases/latest/download/latest.json"
@@ -132,8 +133,15 @@ jobs:
             UpdatePubKey     = "${{ steps.key.outputs.pubkey }}"
             UpdatePrimaryUrl = $primaryUrl
           }
-          if (-not [string]::IsNullOrWhiteSpace($env:UPDATE_FALLBACK_URL)) {
-            $buildParams["UpdateFallbackUrl"] = $env:UPDATE_FALLBACK_URL.Trim()
+          $fallbackUrl = if (-not [string]::IsNullOrWhiteSpace($env:UPDATE_FALLBACK_URL)) {
+            $env:UPDATE_FALLBACK_URL.Trim()
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:R2_PUBLIC_URL)) {
+            $env:R2_PUBLIC_URL.Trim().TrimEnd('/') + "/releases/latest.json"
+          } else {
+            ""
+          }
+          if (-not [string]::IsNullOrWhiteSpace($fallbackUrl)) {
+            $buildParams["UpdateFallbackUrl"] = $fallbackUrl
           }
           & .\scripts\build-desktop.ps1 @buildParams
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -154,22 +162,29 @@ jobs:
         shell: pwsh
         env:
           MUXIAOKUI_UPDATE_PRIVKEY: ${{ secrets.MUXIAOKUI_UPDATE_PRIVKEY }}
+          R2_PUBLIC_URL: ${{ vars.MUXIAOKUI_R2_PUBLIC_URL }}
         run: |
           $ErrorActionPreference = "Stop"
           $ver = "${{ steps.meta.outputs.version }}"
           $tag = "${{ steps.meta.outputs.tag }}"
           $baseUrl = "https://github.com/${{ github.repository }}/releases/download/$tag"
           $fallbackPage = "https://github.com/${{ github.repository }}/releases/tag/$tag"
-          & .\scripts\pack-release.ps1 `
-            -Version $ver `
-            -Channel "${{ steps.meta.outputs.channel }}" `
-            -BaseURL $baseUrl `
-            -FlatLayout `
-            -FallbackPageURL $fallbackPage `
-            -ChangelogFile "CHANGELOG.md" `
-            -Sign `
-            -BuildPortableZip `
-            -BuildInstaller
+          $packParams = @{
+            Version          = $ver
+            Channel          = "${{ steps.meta.outputs.channel }}"
+            BaseURL          = $baseUrl
+            FlatLayout       = $true
+            FallbackPageURL  = $fallbackPage
+            ChangelogFile    = "CHANGELOG.md"
+            Sign             = $true
+            BuildPortableZip = $true
+            BuildInstaller   = $true
+          }
+          if (-not [string]::IsNullOrWhiteSpace($env:R2_PUBLIC_URL)) {
+            $r2Base = $env:R2_PUBLIC_URL.Trim().TrimEnd('/')
+            $packParams["MirrorBaseURLs"] = @("$r2Base/releases/$tag")
+          }
+          & .\scripts\pack-release.ps1 @packParams
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publish GitHub Release and upload assets
@@ -225,3 +240,84 @@ jobs:
             & gh @createArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+      - name: Sync release assets to Cloudflare R2 mirror (optional)
+        shell: pwsh
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.MUXIAOKUI_R2_BUCKET }}
+          AWS_DEFAULT_REGION: "auto"
+          AWS_REQUEST_CHECKSUM_CALCULATION: "when_required"
+          AWS_RESPONSE_CHECKSUM_VALIDATION: "when_required"
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrWhiteSpace($env:R2_ACCOUNT_ID) -or
+              [string]::IsNullOrWhiteSpace($env:AWS_ACCESS_KEY_ID) -or
+              [string]::IsNullOrWhiteSpace($env:AWS_SECRET_ACCESS_KEY) -or
+              [string]::IsNullOrWhiteSpace($env:R2_BUCKET_NAME)) {
+            Write-Host "Cloudflare R2 credentials/bucket not configured; skipping R2 mirror sync."
+            exit 0
+          }
+          $accountId = $env:R2_ACCOUNT_ID.Trim()
+          if ($accountId -notmatch '^[A-Za-z0-9]{16,64}$') {
+            throw "Invalid R2_ACCOUNT_ID format."
+          }
+          $bucket = $env:R2_BUCKET_NAME.Trim()
+          if ($bucket -notmatch '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$') {
+            throw "Invalid MUXIAOKUI_R2_BUCKET name: '$bucket'"
+          }
+          $endpoint = "https://$accountId.r2.cloudflarestorage.com"
+          $ver = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $outDir = "dist\release\$ver"
+
+          $versionedFiles = @(
+            "muxiaokui-pet-setup-$ver-windows-x64.exe",
+            "muxiaokui-pet-portable-$ver-windows-x64.zip",
+            "muxiaokui-patch-$ver.mkupdate",
+            "latest.json",
+            "latest.json.sig",
+            "web.zip",
+            "server.zip",
+            "launchers.zip",
+            "SHA256SUMS.txt"
+          )
+          foreach ($fileName in $versionedFiles) {
+            $localFile = Join-Path $outDir $fileName
+            aws s3 cp $localFile "s3://$bucket/releases/$tag/$fileName" `
+              --endpoint-url $endpoint `
+              --cache-control "public, max-age=31536000, immutable" `
+              --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+          if ("${{ steps.meta.outputs.prerelease }}" -ne "true") {
+            aws s3 cp (Join-Path $outDir "latest.json") "s3://$bucket/releases/latest.json" `
+              --endpoint-url $endpoint `
+              --content-type "application/json; charset=utf-8" `
+              --cache-control "no-cache, max-age=0" `
+              --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            aws s3 cp (Join-Path $outDir "latest.json.sig") "s3://$bucket/releases/latest.json.sig" `
+              --endpoint-url $endpoint `
+              --content-type "text/plain; charset=utf-8" `
+              --cache-control "no-cache, max-age=0" `
+              --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            aws s3 cp (Join-Path $outDir "muxiaokui-pet-setup-$ver-windows-x64.exe") "s3://$bucket/releases/latest/muxiaokui-pet-setup-windows-x64.exe" `
+              --endpoint-url $endpoint `
+              --cache-control "no-cache, max-age=300" `
+              --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            aws s3 cp (Join-Path $outDir "muxiaokui-pet-portable-$ver-windows-x64.zip") "s3://$bucket/releases/latest/muxiaokui-pet-portable-windows-x64.zip" `
+              --endpoint-url $endpoint `
+              --cache-control "no-cache, max-age=300" `
+              --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Write-Host "Successfully synced release $tag to Cloudflare R2 bucket '$bucket'."
