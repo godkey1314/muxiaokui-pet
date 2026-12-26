@@ -33,10 +33,7 @@ const FORMAT_LABEL: Record<BundlePreviewResponse["detectedFormat"], string> = {
 export function BundleImportPreviewModal(props: BundleImportPreviewModalProps) {
 	const { preview, importing } = props;
 	const rawLive2d = preview.detectedFormat === "raw-live2d";
-	const builtinTarget = Boolean(preview.live2d?.builtin);
-	const [mode, setMode] = useState<BundleImportMode>(() =>
-		preview.live2d?.builtin ? "overwrite" : "incremental",
-	);
+	const [mode, setMode] = useState<BundleImportMode>("incremental");
 	const defaultSelection = useMemo(() => buildDefaultSelection(preview), [preview]);
 	const defaultSelectable = useMemo(() => countSelection(defaultSelection) > 0, [defaultSelection]);
 	const [selection, setSelection] = useState<BundleSelection>(() => buildDefaultSelection(preview));
@@ -93,14 +90,16 @@ export function BundleImportPreviewModal(props: BundleImportPreviewModalProps) {
 		setSelection((prev) => ({ ...prev, [key]: checked }));
 	};
 
+	const hasFreshModule = Boolean(
+		(preview.live2d && !preview.live2d.exists) || (preview.voicePack && !preview.voicePack.exists),
+	);
+	const incrementalNoOpBlocked =
+		!rawLive2d && mode === "incremental" && !hasFreshModule && !defaultSelectable;
 	const incrementalEmptyBlocked =
 		!rawLive2d && mode === "incremental" && defaultSelectable && selectedCount === 0;
 	const confirmDisabled =
 		importing ||
-		(!rawLive2d && mode === "incremental" && (builtinTarget || incrementalEmptyBlocked));
-	const hasFreshModule = Boolean(
-		(preview.live2d && !preview.live2d.exists) || (preview.voicePack && !preview.voicePack.exists),
-	);
+		(!rawLive2d && mode === "incremental" && (incrementalEmptyBlocked || incrementalNoOpBlocked));
 	const confirmLabel = importing
 		? "正在导入..."
 		: rawLive2d
@@ -117,9 +116,7 @@ export function BundleImportPreviewModal(props: BundleImportPreviewModalProps) {
 		: rawLive2d
 			? "外部 Live2D 压缩包无法按 ID 比对，将直接作为新形象导入"
 			: mode === "overwrite"
-				? builtinTarget
-					? "内置模型受保护，将作为新的自定义形象导入（不覆盖内置模型）"
-					: "将按包内数据整体覆盖本机同 ID 模块"
+				? "将按包内数据整体覆盖本机同 ID 模块"
 				: !defaultSelectable
 					? hasFreshModule
 						? "本机尚无同 ID 模块，将完整新建（不受勾选限制）"
@@ -216,26 +213,23 @@ export function BundleImportPreviewModal(props: BundleImportPreviewModalProps) {
 						<div className="space-y-1.5">
 							<div className="text-[11px] font-bold opacity-80">导入方式</div>
 							<label
-								className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 ${
-									mode === "incremental" && !builtinTarget
-										? "border-amber-500 bg-amber-400/10"
-										: "border-current/15"
-								} ${builtinTarget ? "opacity-55" : "cursor-pointer"}`}
+								className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 ${
+									mode === "incremental" ? "border-amber-500 bg-amber-400/10" : "border-current/15"
+								}`}
 							>
 								<input
 									type="radio"
 									name="bundleImportMode"
 									className="mt-0.5"
 									checked={mode === "incremental"}
-									disabled={builtinTarget || importing}
+									disabled={importing}
 									onChange={() => setMode("incremental")}
 								/>
 								<span>
 									<span className="font-bold">增量更新（推荐）</span>
 									<span className="block text-[10.5px] opacity-75">
-										{builtinTarget
-											? "目标为本机内置模型，不支持增量更新，请改用下方「强制覆盖更新」（将作为新的自定义形象导入）"
-											: "按 ID 对比本机与包内数据，只应用勾选的新增/变更项；本机独有的物品、演出、规则、台词与绑定原样保留，删除项忽略"}
+										按 ID
+										对比本机与包内数据，只应用勾选的新增/变更项；本机独有的物品、演出、规则、台词与绑定原样保留，删除项忽略
 									</span>
 								</span>
 							</label>
@@ -265,9 +259,9 @@ export function BundleImportPreviewModal(props: BundleImportPreviewModalProps) {
 					{rawLive2d ? (
 						<InfoNote>
 							这是一个外部 Live2D 模型压缩包，无法按 ID
-							与本机数据比对；确认后将直接作为新的自定义形象导入，并附带空白的专属物品、演出与交互规则。
+							与本机数据比对；确认后将直接作为新的形象导入，并附带空白的专属物品、演出与交互规则。
 						</InfoNote>
-					) : mode === "overwrite" || builtinTarget ? (
+					) : mode === "overwrite" ? (
 						<BundleOverwriteSummary preview={preview} />
 					) : (
 						<BundleImportIncrementalSections

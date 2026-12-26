@@ -275,10 +275,10 @@ func TestStudioBundlePreviewIncrementalModesAndMinigameExport(t *testing.T) {
 	if !hasRootGameJSON {
 		t.Fatalf("exported minigame zip must contain root game.json")
 	}
-	builtinRec := httptest.NewRecorder()
-	mux.ServeHTTP(builtinRec, loopbackReq(http.MethodGet, "/api/studio/minigames/protocol_demo/export", nil))
-	if builtinRec.Code != http.StatusForbidden || !strings.Contains(builtinRec.Body.String(), "BUILTIN_MINIGAME_READONLY") {
-		t.Fatalf("expected 403 for builtin minigame export, got %d: %s", builtinRec.Code, builtinRec.Body.String())
+	missingRec := httptest.NewRecorder()
+	mux.ServeHTTP(missingRec, loopbackReq(http.MethodGet, "/api/studio/minigames/protocol_demo/export", nil))
+	if missingRec.Code != http.StatusNotFound || !strings.Contains(missingRec.Body.String(), "MINIGAME_NOT_FOUND") {
+		t.Fatalf("expected 404 for missing valid minigame export, got %d: %s", missingRec.Code, missingRec.Body.String())
 	}
 	badIDRec := httptest.NewRecorder()
 	mux.ServeHTTP(badIDRec, loopbackReq(http.MethodGet, "/api/studio/minigames/BAD!ID/export", nil))
@@ -308,5 +308,133 @@ func TestStudioBundlePreviewIncrementalModesAndMinigameExport(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("release mode expected 404 for %s %s, got %d", tc.method, tc.path, rec.Code)
 		}
+	}
+}
+
+func TestStudioDefaultBundlePreviewAndImportUniformly(t *testing.T) {
+	ctx := context.Background()
+	pngBytes := makeTransportTestPNG(t, 16, 16)
+
+	creator := newTransportBundleEnv(t, true)
+	creator.seedModel(t, "muxiaokui", "沐小葵形象", pngBytes)
+	creator.seedPack(t, "local-muxiaokui", "沐小葵")
+	tplZip, err := minigame.BuildTemplateZip()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := creator.minigames.ImportZip(ctx, bytes.NewReader(tplZip), int64(len(tplZip)), "local-demo-game", "muxiaokui", false); err != nil {
+		t.Fatalf("seed minigame: %v", err)
+	}
+	expRec := httptest.NewRecorder()
+	creator.mux.ServeHTTP(expRec, loopbackReq(http.MethodPost, "/api/studio/bundle/export", strings.NewReader(`{"live2dModelId":"muxiaokui","voicePackId":"local-muxiaokui","minigameIds":["local-demo-game"],"archiveName":"default-bundle"}`)))
+	if expRec.Code != http.StatusOK {
+		t.Fatalf("export default bundle expected 200, got %d: %s", expRec.Code, expRec.Body.String())
+	}
+	zipBytes := expRec.Body.Bytes()
+
+	// 1. Empty open-source receiver: preview resolves directly to muxiaokui (exists=false, builtin=false).
+	emptyRecv := newTransportBundleEnv(t, true)
+	post := func(mux http.Handler, path string, fields map[string]string) *httptest.ResponseRecorder {
+		mp, ct := buildBundleMultipart(t, fields, zipBytes)
+		req := loopbackReq(http.MethodPost, path, mp)
+		req.Header.Set("Content-Type", ct)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	pvRec := post(emptyRecv.mux, "/api/studio/bundle/preview", nil)
+	if pvRec.Code != http.StatusOK {
+		t.Fatalf("preview expected 200, got %d: %s", pvRec.Code, pvRec.Body.String())
+	}
+	var pv1 protocol.BundlePreviewResponse
+	if err := json.Unmarshal(pvRec.Body.Bytes(), &pv1); err != nil {
+		t.Fatalf("decode preview: %v", err)
+	}
+	if pv1.Live2D == nil || pv1.Live2D.ID != "muxiaokui" || pv1.Live2D.Exists || pv1.Live2D.Builtin {
+		t.Fatalf("unexpected empty receiver default bundle preview: %+v", pv1.Live2D)
+	}
+
+	// Incremental import omitting activate (as Studio sends) auto-activates empty model & pack domains.
+	impRec := post(emptyRecv.mux, "/api/studio/bundle/import", map[string]string{
+		"mode":      "incremental",
+		"selection": `{"minigames":["local-demo-game"]}`,
+	})
+	if impRec.Code != http.StatusCreated {
+		t.Fatalf("incremental import on empty receiver expected 201, got %d: %s", impRec.Code, impRec.Body.String())
+	}
+	var impRes protocol.BundleImportResult
+	if err := json.Unmarshal(impRec.Body.Bytes(), &impRes); err != nil {
+		t.Fatalf("decode import result: %v", err)
+	}
+	if impRes.Live2D == nil || impRes.Live2D.ID != "muxiaokui" || impRes.Live2D.Builtin {
+		t.Fatalf("expected imported muxiaokui (builtin=false), got %+v", impRes.Live2D)
+	}
+	if emptyRecv.packs.ActivePackID(ctx) != "local-muxiaokui" {
+		t.Fatalf("expected local-muxiaokui voice pack activated, got %q", emptyRecv.packs.ActivePackID(ctx))
+	}
+	if activeModel, err := emptyRecv.live2d.GetActiveModelView(ctx); err != nil || activeModel.ID != "muxiaokui" {
+		t.Fatalf("expected active model muxiaokui, got %+v err=%v", activeModel, err)
+	}
+
+	// Re-preview reports exists=true, builtin=false, modelChanged=false and zero pending diffs.
+	pvRec2 := post(emptyRecv.mux, "/api/studio/bundle/preview", nil)
+	var pv2 protocol.BundlePreviewResponse
+	if err := json.Unmarshal(pvRec2.Body.Bytes(), &pv2); err != nil {
+		t.Fatalf("decode second preview: %v", err)
+	}
+	if pv2.Live2D == nil || !pv2.Live2D.Exists || pv2.Live2D.Builtin || pv2.Live2D.ModelChanged {
+		t.Fatalf("expected up-to-date muxiaokui preview, got %+v", pv2.Live2D)
+	}
+
+	// 2. Receiver WITH existing muxiaokui treats it uniformly: supports incremental merge AND in-place overwrite.
+	existingRecv := newTransportBundleEnv(t, true)
+	existingRecv.seedModel(t, "muxiaokui", "本机已有沐小葵", pngBytes)
+	pvExistingRec := post(existingRecv.mux, "/api/studio/bundle/preview", nil)
+	var pvExisting protocol.BundlePreviewResponse
+	if err := json.Unmarshal(pvExistingRec.Body.Bytes(), &pvExisting); err != nil {
+		t.Fatalf("decode existing preview: %v", err)
+	}
+	if pvExisting.Live2D == nil || !pvExisting.Live2D.Exists || pvExisting.Live2D.Builtin {
+		t.Fatalf("expected existing muxiaokui previewed uniformly with builtin=false, got %+v", pvExisting.Live2D)
+	}
+	incExistingRec := post(existingRecv.mux, "/api/studio/bundle/import", map[string]string{"mode": "incremental"})
+	if incExistingRec.Code != http.StatusCreated {
+		t.Fatalf("expected incremental import against existing muxiaokui 201, got %d: %s", incExistingRec.Code, incExistingRec.Body.String())
+	}
+	var incExistingRes protocol.BundleImportResult
+	if err := json.Unmarshal(incExistingRec.Body.Bytes(), &incExistingRes); err != nil {
+		t.Fatalf("decode incremental result: %v", err)
+	}
+	if incExistingRes.Live2D == nil || incExistingRes.Live2D.ID != "muxiaokui" || incExistingRes.Live2D.Builtin {
+		t.Fatalf("expected incremental import to update muxiaokui in place, got %+v", incExistingRes.Live2D)
+	}
+	owExistingRec := post(existingRecv.mux, "/api/studio/bundle/import", map[string]string{"mode": "overwrite"})
+	if owExistingRec.Code != http.StatusCreated {
+		t.Fatalf("expected overwrite against existing muxiaokui 201, got %d: %s", owExistingRec.Code, owExistingRec.Body.String())
+	}
+	var owExistingRes protocol.BundleImportResult
+	if err := json.Unmarshal(owExistingRec.Body.Bytes(), &owExistingRes); err != nil {
+		t.Fatalf("decode overwrite result: %v", err)
+	}
+	if owExistingRes.Live2D == nil || owExistingRes.Live2D.ID != "muxiaokui" || owExistingRes.Live2D.Builtin {
+		t.Fatalf("expected overwrite to replace muxiaokui in place, got %+v", owExistingRes.Live2D)
+	}
+
+	// 3. Empty receiver with explicit activate=false must keep persisted active model & pack empty.
+	noActRecv := newTransportBundleEnv(t, true)
+	noActRec := post(noActRecv.mux, "/api/studio/bundle/import", map[string]string{
+		"mode":      "incremental",
+		"activate":  "false",
+		"selection": `{"minigames":["local-demo-game"]}`,
+	})
+	if noActRec.Code != http.StatusCreated {
+		t.Fatalf("explicit activate=false import expected 201, got %d: %s", noActRec.Code, noActRec.Body.String())
+	}
+	if gotModel := noActRecv.live2d.ActiveModelID(ctx); gotModel != "" {
+		t.Fatalf("explicit activate=false must not persist active Live2D model, got %q", gotModel)
+	}
+	if gotPack := noActRecv.packs.ActivePackID(ctx); gotPack != "" {
+		t.Fatalf("explicit activate=false must not activate voice pack, got %q", gotPack)
 	}
 }

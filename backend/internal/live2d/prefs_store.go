@@ -40,7 +40,7 @@ func (s *prefsStore) ActiveModelID(ctx context.Context) string {
 			}
 		}
 	}
-	return DefaultModelID
+	return ""
 }
 
 func (s *prefsStore) SetActiveModelID(ctx context.Context, id string) error {

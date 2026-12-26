@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// handleStudioExportMinigame streams a private local-* minigame directory as a standalone zip
+// handleStudioExportMinigame streams an installed minigame directory as a standalone zip
 // (game.json at archive root) for sharing outside of a character bundle.
 func (h *minigameHandlers) handleStudioExportMinigame(w http.ResponseWriter, r *http.Request) {
 	reqID := requestIDFromContext(r.Context())

@@ -36,9 +36,6 @@ func (m *Manager) ListItems(ctx context.Context) (protocol.PetItemListResponse, 
 		if items[i].InventoryOrder != items[j].InventoryOrder {
 			return items[i].InventoryOrder < items[j].InventoryOrder
 		}
-		if items[i].Builtin != items[j].Builtin {
-			return items[i].Builtin
-		}
 		return items[i].ID < items[j].ID
 	})
 	return protocol.PetItemListResponse{
@@ -375,10 +372,6 @@ func (m *Manager) DeleteItem(ctx context.Context, id string) (protocol.PetAssetD
 	if idx < 0 {
 		m.mu.Unlock()
 		return protocol.PetAssetDeleteResponse{}, fmt.Errorf("%w: %s", ErrAssetNotFound, cleanID)
-	}
-	if cat.Items[idx].Builtin {
-		m.mu.Unlock()
-		return protocol.PetAssetDeleteResponse{}, fmt.Errorf("%w: 内置物品 %s 仅支持调整参数或替换图片，禁止删除", ErrBuiltinReadOnly, cleanID)
 	}
 
 	itemDir, trashAssetDir, stageDir, moved, moveErr := m.stageDeleteAssetDirLocked(itemsDirName, cat.Items[idx].ID)

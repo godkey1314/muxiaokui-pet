@@ -33,7 +33,7 @@ type importedCharacterPlan struct {
 	rules      *ruleBundlePayload
 }
 
-func planImportedCharacterAssets(srcDir string, preserveBuiltinFlag bool) (*importedCharacterPlan, error) {
+func planImportedCharacterAssets(srcDir string) (*importedCharacterPlan, error) {
 	srcReal, err := filepath.EvalSymlinks(srcDir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: 角色素材来源目录无效", ErrInvalidAsset)
@@ -144,9 +144,7 @@ func planImportedCharacterAssets(srcDir string, preserveBuiltinFlag bool) (*impo
 		cp.PreferredZone = zone
 		cp.FPS = round2(fps)
 		cp.Equippable = eq
-		if !preserveBuiltinFlag {
-			cp.Builtin = false
-		}
+		cp.Builtin = false
 		cp.VersionTag = newVersionTag(now, totalBytes)
 		cp.UpdatedAt = now.Format(time.RFC3339Nano)
 		seenItems[low] = struct{}{}
@@ -163,7 +161,7 @@ func planImportedCharacterAssets(srcDir string, preserveBuiltinFlag bool) (*impo
 		if _, dup := seenAnims[low]; dup {
 			continue
 		}
-		cp, validated, ok, prepErr := prepareImportedAnimation(rec, srcDir, srcReal, preserveBuiltinFlag, now)
+		cp, validated, ok, prepErr := prepareImportedAnimation(rec, srcDir, srcReal, now)
 		if prepErr != nil {
 			return nil, prepErr
 		}

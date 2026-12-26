@@ -182,6 +182,10 @@ func (m *Manager) SaveRules(ctx context.Context, req protocol.UpdatePetRulesRequ
 	m.rulesMu.Lock()
 	defer m.rulesMu.Unlock()
 
+	if m.retired.Load() {
+		return protocol.PetRuleListResponse{}, fmt.Errorf("%w: 角色作用域已删除", ErrAssetNotFound)
+	}
+
 	writer, ok := m.settings.(SettingWriter)
 	if !ok || writer == nil {
 		return protocol.PetRuleListResponse{}, ErrRulesStoreUnavailable
@@ -200,6 +204,10 @@ func (m *Manager) ResetRules(ctx context.Context) (protocol.PetRuleListResponse,
 
 	m.rulesMu.Lock()
 	defer m.rulesMu.Unlock()
+
+	if m.retired.Load() {
+		return protocol.PetRuleListResponse{}, fmt.Errorf("%w: 角色作用域已删除", ErrAssetNotFound)
+	}
 
 	writer, ok := m.settings.(SettingWriter)
 	if !ok || writer == nil {

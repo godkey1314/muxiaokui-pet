@@ -78,9 +78,7 @@ export function useLive2DModelMutations({
 	const [exportingBundle, setExportingBundle] = useState(false);
 
 	const metaDirty = Boolean(
-		selectedModel &&
-			!selectedModel.builtin &&
-			(editName !== selectedModel.name || editDesc !== selectedModel.description),
+		selectedModel && (editName !== selectedModel.name || editDesc !== selectedModel.description),
 	);
 	const anyPageDirty = nonMetaDirty || metaDirty;
 
@@ -130,7 +128,7 @@ export function useLive2DModelMutations({
 	}, []);
 
 	async function handleSaveMeta() {
-		if (!selectedModel || selectedModel.builtin || savingMeta) {
+		if (!selectedModel || savingMeta) {
 			return;
 		}
 		const targetId = selectedModel.id;
@@ -200,7 +198,8 @@ export function useLive2DModelMutations({
 		try {
 			const res = await api.deleteStudioLive2D(id);
 			setConfirmDeleteId(null);
-			setFeedback({ ok: true, text: "已删除该自定义形象" });
+			setExportTarget((prev) => (prev?.id === id ? null : prev));
+			setFeedback({ ok: true, text: "已删除该形象" });
 			await loadModels(res.activeModelId);
 		} catch (err) {
 			setFeedback({
@@ -232,7 +231,7 @@ export function useLive2DModelMutations({
 			}
 			if (minigamesRes.status === "fulfilled" && minigamesRes.value) {
 				const candidates = minigamesRes.value.items
-					.filter((m) => !m.builtin && m.bindings.bindings.length > 0)
+					.filter((m) => m.bindings.bindings.length > 0)
 					.map((m) => ({ id: m.id, name: m.name, version: m.version }));
 				setExportMinigameCandidates(candidates);
 				setExportMinigameIds(candidates.map((m) => m.id));

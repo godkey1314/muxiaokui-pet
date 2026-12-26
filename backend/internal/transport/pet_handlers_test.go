@@ -487,17 +487,27 @@ func TestVoicePackHTTPLegacyIdRejectedAndSynthesizeEndToEnd(t *testing.T) {
 	env := setupPetTransportTestEnv(t, true)
 	ctx := context.Background()
 
-	// 1. Legacy non-private "demo" ids are plain invalid pack ids now (no built-in demo pack).
-	for _, legacyID := range []string{"demo", "Demo", "DEMO"} {
+	// 1. Missing valid pack IDs return 404; invalid pack IDs return 400 INVALID_PACK_ID.
+	missingPutRec := httptest.NewRecorder()
+	env.mux.ServeHTTP(missingPutRec, loopbackReq(http.MethodPut, "/api/studio/packs/demo/voice-pack", strings.NewReader(`{"slots":[]}`)))
+	if missingPutRec.Code != http.StatusNotFound || !strings.Contains(missingPutRec.Body.String(), `"PACK_NOT_FOUND"`) {
+		t.Fatalf("expected 404 PACK_NOT_FOUND putting missing demo voice pack, got %d: %s", missingPutRec.Code, missingPutRec.Body.String())
+	}
+	missingSynthRec := httptest.NewRecorder()
+	env.mux.ServeHTTP(missingSynthRec, loopbackReq(http.MethodPost, "/api/studio/packs/demo/voice-pack/synthesize", strings.NewReader(`{"synthesizeAll":true}`)))
+	if missingSynthRec.Code != http.StatusNotFound || !strings.Contains(missingSynthRec.Body.String(), `"PACK_NOT_FOUND"`) {
+		t.Fatalf("expected 404 PACK_NOT_FOUND synthesizing missing demo voice pack, got %d: %s", missingSynthRec.Code, missingSynthRec.Body.String())
+	}
+	for _, badID := range []string{"Demo", "DEMO", "con", "-bad"} {
 		putRec := httptest.NewRecorder()
-		env.mux.ServeHTTP(putRec, loopbackReq(http.MethodPut, "/api/studio/packs/"+legacyID+"/voice-pack", strings.NewReader(`{"slots":[]}`)))
+		env.mux.ServeHTTP(putRec, loopbackReq(http.MethodPut, "/api/studio/packs/"+badID+"/voice-pack", strings.NewReader(`{"slots":[]}`)))
 		if putRec.Code != http.StatusBadRequest || !strings.Contains(putRec.Body.String(), `"INVALID_PACK_ID"`) {
-			t.Fatalf("expected 400 INVALID_PACK_ID putting %q voice pack, got %d: %s", legacyID, putRec.Code, putRec.Body.String())
+			t.Fatalf("expected 400 INVALID_PACK_ID putting %q voice pack, got %d: %s", badID, putRec.Code, putRec.Body.String())
 		}
 		synthRec := httptest.NewRecorder()
-		env.mux.ServeHTTP(synthRec, loopbackReq(http.MethodPost, "/api/studio/packs/"+legacyID+"/voice-pack/synthesize", strings.NewReader(`{"synthesizeAll":true}`)))
+		env.mux.ServeHTTP(synthRec, loopbackReq(http.MethodPost, "/api/studio/packs/"+badID+"/voice-pack/synthesize", strings.NewReader(`{"synthesizeAll":true}`)))
 		if synthRec.Code != http.StatusBadRequest || !strings.Contains(synthRec.Body.String(), `"INVALID_PACK_ID"`) {
-			t.Fatalf("expected 400 INVALID_PACK_ID synthesizing %q voice pack, got %d: %s", legacyID, synthRec.Code, synthRec.Body.String())
+			t.Fatalf("expected 400 INVALID_PACK_ID synthesizing %q voice pack, got %d: %s", badID, synthRec.Code, synthRec.Body.String())
 		}
 	}
 
@@ -1023,6 +1033,9 @@ func TestTransportPerCharacterIsolationAndBundleEndpoints(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(packDir, "ref.wav"), makeTransportTestWAV(16000, 16000), 0o644)
 
 	l2dMgr := live2d.NewManager(l2dDir, st)
+	if _, err := l2dMgr.SetActiveModel(ctx, "muxiaokui"); err != nil {
+		t.Fatalf("SetActiveModel(muxiaokui): %v", err)
+	}
 	paMgr := petassets.NewManager(paDir)
 	paMgr.SetSettingsStore(st)
 	pkLoader := pack.NewLoader(packsDir, st)

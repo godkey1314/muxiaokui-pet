@@ -165,11 +165,7 @@ export function BundleOverwriteSummary({ preview }: { preview: BundlePreviewResp
 	const targets: string[] = [];
 	if (preview.live2d) {
 		const lp = preview.live2d;
-		const suffix = lp.builtin
-			? "（内置模型受保护，将作为新的自定义形象导入）"
-			: lp.exists
-				? "（同名整体覆盖）"
-				: "（新建）";
+		const suffix = lp.exists ? "（同名整体覆盖）" : "（新建）";
 		targets.push(`Live2D 形象「${lp.name || lp.id}」${suffix}`);
 	}
 	if (preview.voicePack) {
@@ -313,7 +309,7 @@ export function BundleImportIncrementalSections({
 					{!vp.exists ? (
 						<InfoNote>
 							本机尚无同 ID
-							的私有语音包，将新建语音包并导入全部场景分组、槽位与台词音频（无需逐项勾选）。
+							的语音包，将新建语音包并导入全部场景分组、槽位与台词音频（无需逐项勾选）。
 						</InfoNote>
 					) : (
 						<>

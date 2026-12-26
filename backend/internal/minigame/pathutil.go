@@ -51,10 +51,6 @@ func isValidGameID(id string) bool {
 	return true
 }
 
-func isValidPrivateGameID(id string) bool {
-	return strings.HasPrefix(id, PrivateGamePrefix) && len(id) > len(PrivateGamePrefix) && isValidGameID(id)
-}
-
 func isValidEventKey(key string) bool {
 	if len(key) < 1 || len(key) > 64 || strings.Contains(key, "..") {
 		return false

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"muxiaokui-companion/internal/protocol"
@@ -55,7 +56,6 @@ var (
 	ErrInvalidAssetID        = errors.New("invalid pet asset id")
 	ErrAssetNotFound         = errors.New("pet asset not found")
 	ErrAssetAlreadyExists    = errors.New("pet asset already exists")
-	ErrBuiltinReadOnly       = errors.New("built-in pet asset is read-only")
 	ErrInvalidAsset          = errors.New("invalid pet asset file")
 	ErrAssetTooLarge         = errors.New("pet asset exceeds size limit")
 	ErrInvalidParam          = errors.New("invalid pet asset parameter")
@@ -204,6 +204,7 @@ func (r *characterRegistry) snapshot() []*Manager {
 type Manager struct {
 	rootDir     string
 	characterID string
+	retired     atomic.Bool
 
 	children characterRegistry
 
@@ -250,11 +251,11 @@ func (m *Manager) CharacterID() string {
 }
 
 // ForCharacter returns an isolated Manager scoped to the given Live2D character ID.
-// Default model ("muxiaokui" or empty) maps to the root manager for backward compatibility;
-// any other character ID gets an isolated directory <rootDir>/characters/<id>/ and empty initial state.
+// Every non-empty valid character ID gets an isolated directory <rootDir>/characters/<id>/ and empty initial state;
+// only an empty modelID (no active model installed yet) returns the empty root scope.
 func (m *Manager) ForCharacter(modelID string) (*Manager, error) {
 	clean := strings.TrimSpace(modelID)
-	if clean == "" || strings.EqualFold(clean, "muxiaokui") {
+	if clean == "" {
 		return m, nil
 	}
 	if !isValidAssetID(clean) {
@@ -283,13 +284,14 @@ func (m *Manager) ForCharacter(modelID string) (*Manager, error) {
 	}), nil
 }
 
-// DeleteCharacter removes all isolated pet assets and persisted rules belonging to a custom character.
+// DeleteCharacter removes all isolated pet assets and persisted rules belonging to a character
+// under <rootDir>/characters/<id>/ and setting key pet_interaction_rules_json:<id>.
 func (m *Manager) DeleteCharacter(ctx context.Context, modelID string) error {
 	if m.characterID != "" {
 		return fmt.Errorf("%w: 无法从子角色作用域删除其他角色素材", ErrInvalidAssetID)
 	}
 	clean := strings.TrimSpace(modelID)
-	if clean == "" || strings.EqualFold(clean, "muxiaokui") {
+	if clean == "" {
 		return nil
 	}
 	if !isValidAssetID(clean) {
@@ -302,7 +304,8 @@ func (m *Manager) DeleteCharacter(ctx context.Context, modelID string) error {
 	}
 
 	// Hold children.mu across map removal, disk cleanup, and rule-key reset so concurrent ForCharacter
-	// cannot recreate a new child handle racing against removal. Never nest child.mu with child.rulesMu.
+	// cannot recreate a new child handle racing against removal. Synchronize disk removal under child.mu
+	// and rule clearing under child.rulesMu separately (never nesting child.mu with child.rulesMu).
 	m.children.mu.Lock()
 	defer m.children.mu.Unlock()
 
@@ -311,29 +314,43 @@ func (m *Manager) DeleteCharacter(ctx context.Context, modelID string) error {
 
 	if child != nil {
 		child.mu.Lock()
-		child.catalog.invalidate()
-		child.mu.Unlock()
-
-		child.rulesMu.Lock()
-		child.invalidateRulesCacheLocked()
-		child.rulesMu.Unlock()
+		child.retired.Store(true)
 	}
-
+	var rmErr error
 	if info, lerr := os.Lstat(charDir); lerr == nil {
 		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%w: 角色素材目录包含非法符号链接", ErrInvalidFilePath)
-		}
-		if rmErr := os.RemoveAll(charDir); rmErr != nil {
-			return fmt.Errorf("remove character pet assets dir: %w", rmErr)
+			rmErr = fmt.Errorf("%w: 角色素材目录包含非法符号链接", ErrInvalidFilePath)
+		} else if err := os.RemoveAll(charDir); err != nil {
+			rmErr = fmt.Errorf("remove character pet assets dir: %w", err)
 		}
 	}
+	if child != nil {
+		child.catalog.invalidate()
+		child.mu.Unlock()
+	}
+	if rmErr != nil {
+		return rmErr
+	}
+
 	m.rulesMu.RLock()
 	st := m.settings
 	m.rulesMu.RUnlock()
-	if writer, ok := st.(SettingWriter); ok && writer != nil {
-		_ = writer.SetSetting(ctx, settingKeyPetInteractionRules+":"+clean, "")
+
+	if child != nil {
+		child.rulesMu.Lock()
+		child.retired.Store(true)
 	}
-	return nil
+	var clearErr error
+	if writer, ok := st.(SettingWriter); ok && writer != nil {
+		if err := writer.SetSetting(ctx, settingKeyPetInteractionRules+":"+clean, ""); err != nil {
+			clearErr = fmt.Errorf("clear character pet interaction rules: %w", err)
+		}
+	}
+	if child != nil {
+		child.invalidateRulesCacheLocked()
+		child.rulesMu.Unlock()
+	}
+	return clearErr
 }
 
 // SetSettingsStore attaches an optional SQLite-backed settings store for persisting interaction rules.

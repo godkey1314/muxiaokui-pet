@@ -97,7 +97,7 @@ func (l *Loader) UploadMedia(
 	srcTempPath string,
 ) (protocol.CharacterPackView, error) {
 	id := strings.TrimSpace(packID)
-	if err := l.ValidateWritablePackID(id); err != nil {
+	if err := l.ValidatePackID(id); err != nil {
 		return protocol.CharacterPackView{}, err
 	}
 	slot = strings.TrimSpace(slot)
@@ -198,7 +198,7 @@ func (l *Loader) installStagedPackMedia(
 	mediaMeta *MediaMeta,
 	overwriteRefText bool,
 ) (protocol.CharacterPackView, error) {
-	if err := l.ValidateWritablePackID(id); err != nil {
+	if err := l.ValidatePackID(id); err != nil {
 		return protocol.CharacterPackView{}, err
 	}
 	l.mu.Lock()
@@ -261,10 +261,10 @@ func (l *Loader) installStagedPackMedia(
 	return l.buildPackViewLocked(id, m, packDir, l.activePackIDLocked(ctx)), nil
 }
 
-// DeleteMedia removes a media slot from a private character pack and cleans up its file on disk.
+// DeleteMedia removes a media slot from a character pack and cleans up its file on disk.
 func (l *Loader) DeleteMedia(ctx context.Context, packID, slot string) (protocol.CharacterPackView, error) {
 	id := strings.TrimSpace(packID)
-	if err := l.ValidateWritablePackID(id); err != nil {
+	if err := l.ValidatePackID(id); err != nil {
 		return protocol.CharacterPackView{}, err
 	}
 	slot = strings.TrimSpace(slot)

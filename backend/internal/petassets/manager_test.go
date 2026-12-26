@@ -300,31 +300,31 @@ func TestItemCRUDReplaceFramesAndBuiltinProtection(t *testing.T) {
 		}
 	}
 
-	// Built-in item and animation can be tuned or have frames replaced, but cannot be deleted.
+	// Previously-marked builtin items and animations are editable and deletable uniformly (no read-only lockout).
 	if _, err := mgr.UpdateItem(ctx, builtinItemID, protocol.UpdatePetItemRequest{
 		Equippable: &protocol.PetItemEquippable{
 			Slot:   "head",
 			Anchor: protocol.PetItemAnchor{OffsetX: 0.1, OffsetY: -0.2, Scale: 0.9, Rotation: 5},
 		},
 	}); err != nil {
-		t.Fatalf("expected builtin item update to succeed, got %v", err)
+		t.Fatalf("expected item update to succeed, got %v", err)
 	}
 	if _, err := mgr.ReplaceItemFrames(ctx, builtinItemID, []UploadedFrame{{OrigFilename: "alt.png", Data: pngBytes2}}); err != nil {
-		t.Fatalf("expected builtin item frame replacement to succeed, got %v", err)
+		t.Fatalf("expected item frame replacement to succeed, got %v", err)
 	}
-	if _, err := mgr.DeleteItem(ctx, builtinItemID); !errors.Is(err, ErrBuiltinReadOnly) {
-		t.Fatalf("expected ErrBuiltinReadOnly deleting builtin item, got %v", err)
+	if _, err := mgr.DeleteItem(ctx, builtinItemID); err != nil {
+		t.Fatalf("expected DeleteItem on legacy builtin item to succeed uniformly, got %v", err)
 	}
 
 	tunedFPS := 12.0
 	if _, err := mgr.UpdateAnimation(ctx, builtinAnimID, protocol.UpdatePetAnimationRequest{FPS: &tunedFPS}); err != nil {
-		t.Fatalf("expected builtin animation update to succeed, got %v", err)
+		t.Fatalf("expected animation update to succeed, got %v", err)
 	}
 	if _, err := mgr.ReplaceAnimationFrames(ctx, builtinAnimID, []UploadedFrame{{OrigFilename: "alt.png", Data: pngBytes2}}); err != nil {
-		t.Fatalf("expected builtin animation frame replacement to succeed, got %v", err)
+		t.Fatalf("expected animation frame replacement to succeed, got %v", err)
 	}
-	if _, err := mgr.DeleteAnimation(ctx, builtinAnimID); !errors.Is(err, ErrBuiltinReadOnly) {
-		t.Fatalf("expected ErrBuiltinReadOnly deleting builtin animation, got %v", err)
+	if _, err := mgr.DeleteAnimation(ctx, builtinAnimID); err != nil {
+		t.Fatalf("expected DeleteAnimation on legacy builtin animation to succeed uniformly, got %v", err)
 	}
 
 	// Custom item can be deleted cleanly and catalog cache invalidates immediately.
@@ -813,7 +813,7 @@ func TestPerCharacterAssetAndRulesIsolationAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ForCharacter(local-bob): %v", err)
 	}
-	if err := bobMgr.ImportCharacterAssetsFromDir(ctx, filepath.Join(unpackDir, "pet-assets"), false); err != nil {
+	if err := bobMgr.ImportCharacterAssetsFromDir(ctx, filepath.Join(unpackDir, "pet-assets")); err != nil {
 		t.Fatalf("ImportCharacterAssetsFromDir: %v", err)
 	}
 	bobItems, err := bobMgr.ListItems(ctx)
@@ -921,7 +921,7 @@ func TestImportRollbackFailureRestoresOldAssetsAndStaleStagingPruning(t *testing
 		t.Fatalf("write blocker: %v", err)
 	}
 
-	if err := mgr.ImportCharacterAssetsFromDir(ctx, importSrc, false); err == nil {
+	if err := mgr.ImportCharacterAssetsFromDir(ctx, importSrc); err == nil {
 		t.Fatalf("expected ImportCharacterAssetsFromDir to fail when catalog.json is blocked by a directory")
 	}
 
@@ -1129,4 +1129,136 @@ func TestLive2DPerformanceCRUDAndValidation(t *testing.T) {
 	}); !errors.Is(err, ErrInvalidParam) {
 		t.Fatalf("expected ErrInvalidParam for cross-kind update pose_override->live2d_performance, got %v", err)
 	}
+}
+
+func TestDeleteCharacterMuxiaokuiCleansRootWithoutHarmingOtherCharacters(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	settings := &memPetSettings{data: map[string]string{}}
+	mgr := NewManager(root)
+	mgr.SetSettingsStore(settings)
+	pngBytes := makeTestPNG(t, 32, 32)
+
+	muxMgr, err := mgr.ForCharacter("muxiaokui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := muxMgr.CreateItem(ctx, CreateItemInput{
+		ID: "root_bun", Name: "根包子", Category: "food",
+		Frames: []UploadedFrame{{OrigFilename: "bun.png", Data: pngBytes}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := muxMgr.SaveRules(ctx, protocol.UpdatePetRulesRequest{
+		Rules: []protocol.PetInteractionRule{{
+			ID: "root_rule", Name: "根规则", Enabled: true, CooldownMS: 1000, Weight: 10,
+			Triggers: []protocol.PetRuleTrigger{{Type: "poke"}},
+			Steps:    []protocol.PetRuleStep{{DurationMS: 1000, BubbleText: "根"}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	bobMgr, err := mgr.ForCharacter("local-bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bobMgr.CreateItem(ctx, CreateItemInput{
+		ID: "bob_hat", Name: "Bob帽", Category: "headwear",
+		Frames: []UploadedFrame{{OrigFilename: "hat.png", Data: pngBytes}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := mgr.DeleteCharacter(ctx, "muxiaokui"); err != nil {
+		t.Fatalf("DeleteCharacter(muxiaokui): %v", err)
+	}
+
+	// Root muxiaokui assets & rules must be cleared cleanly.
+	muxItems, err := muxMgr.ListItems(ctx)
+	if err != nil || len(muxItems.Items) != 0 {
+		t.Fatalf("expected muxiaokui items cleared, got %+v err=%v", muxItems.Items, err)
+	}
+	muxRules, err := muxMgr.ListRules(ctx)
+	if err != nil || len(muxRules.Rules) != 0 {
+		t.Fatalf("expected muxiaokui rules cleared, got %+v err=%v", muxRules.Rules, err)
+	}
+
+	// Sibling character under characters/local-bob must remain untouched, and muxiaokui lives under characters/muxiaokui/.
+	bobItems, err := bobMgr.ListItems(ctx)
+	if err != nil || len(bobItems.Items) != 1 || bobItems.Items[0].ID != "bob_hat" {
+		t.Fatalf("expected local-bob items intact after DeleteCharacter(muxiaokui), got %+v err=%v", bobItems.Items, err)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "characters", "muxiaokui")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected characters/muxiaokui removed, stat err=%v", statErr)
+	}
+
+	// Concurrent ListRules during DeleteCharacter("muxiaokui") must never leave stale rules cached.
+	for i := 0; i < 8; i++ {
+		charMgr, err := mgr.ForCharacter("muxiaokui")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := charMgr.SaveRules(ctx, protocol.UpdatePetRulesRequest{
+			Rules: []protocol.PetInteractionRule{{
+				ID: fmt.Sprintf("race_rule_%d", i), Name: "并发规则", Enabled: true, CooldownMS: 1000, Weight: 10,
+				Triggers: []protocol.PetRuleTrigger{{Type: "poke"}},
+				Steps:    []protocol.PetRuleStep{{DurationMS: 1000, BubbleText: "并发"}},
+			}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				_, _ = charMgr.ListRules(ctx)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 10; j++ {
+				_, _ = charMgr.SaveRules(ctx, protocol.UpdatePetRulesRequest{
+					Rules: []protocol.PetInteractionRule{{
+						ID: fmt.Sprintf("race_write_%d_%d", i, j), Name: "并发写入", Enabled: true, CooldownMS: 1000, Weight: 10,
+						Triggers: []protocol.PetRuleTrigger{{Type: "poke"}},
+						Steps:    []protocol.PetRuleStep{{DurationMS: 1000, BubbleText: "并发写"}},
+					}},
+				})
+			}
+		}()
+		if err := mgr.DeleteCharacter(ctx, "muxiaokui"); err != nil {
+			t.Fatalf("DeleteCharacter race iter %d: %v", i, err)
+		}
+		wg.Wait()
+		afterMgr, err := mgr.ForCharacter("muxiaokui")
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := afterMgr.ListRules(ctx)
+		if err != nil || len(after.Rules) != 0 {
+			t.Fatalf("iter %d: stale rules resurrected after DeleteCharacter: %+v err=%v", i, after.Rules, err)
+		}
+	}
+
+	// SetSetting failure during DeleteCharacter must be returned (not silently swallowed).
+	failMgr := NewManager(t.TempDir())
+	failMgr.SetSettingsStore(&failingRuleSettings{err: errors.New("db locked")})
+	if err := failMgr.DeleteCharacter(ctx, "muxiaokui"); err == nil || !strings.Contains(err.Error(), "db locked") {
+		t.Fatalf("expected DeleteCharacter(muxiaokui) to surface SetSetting error, got %v", err)
+	}
+	if err := failMgr.DeleteCharacter(ctx, "local-bob"); err == nil || !strings.Contains(err.Error(), "db locked") {
+		t.Fatalf("expected DeleteCharacter(local-bob) to surface SetSetting error, got %v", err)
+	}
+}
+
+type failingRuleSettings struct{ err error }
+
+func (f *failingRuleSettings) GetSetting(_ context.Context, _ string) (string, bool, error) {
+	return "", false, nil
+}
+
+func (f *failingRuleSettings) SetSetting(_ context.Context, _, _ string) error {
+	return f.err
 }

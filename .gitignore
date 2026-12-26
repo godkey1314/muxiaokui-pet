@@ -18,15 +18,11 @@ models/
 *.bin
 *.part
 
-# 私有测试角色包与本地导入 Live2D 模型（严禁入库）
-packs/local-*
-packs/.staging/
-packs/.staging-*
+# 本地导入的角色语音包、桌宠素材、小游戏与 Live2D 模型（严禁入库）
+packs/
 live2d/
 pet-assets/
-minigames/local-*
-minigames/.overrides/
-minigames/.staging/
+minigames/
 defaults/*.zip
 defaults/*.tmp
 

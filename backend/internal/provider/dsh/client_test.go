@@ -201,7 +201,7 @@ func TestClientConnectAuthRPCAndMuxFollowStream(t *testing.T) {
 				mu.Unlock()
 				cards := map[string]any{}
 				if personaVal != "" {
-					cards[protocol.DSHDefaultPersonaName] = personaVal
+					cards["测试角色"] = personaVal
 				}
 				writeOK(map[string]any{
 					"writable":    true,
@@ -222,7 +222,7 @@ func TestClientConnectAuthRPCAndMuxFollowStream(t *testing.T) {
 							"ns":       "soul-md",
 							"revision": 2,
 							"value": map[string]any{
-								"active": protocol.DSHDefaultPersonaName,
+								"active": "测试角色",
 								"cards":  cards,
 							},
 						},
@@ -260,7 +260,7 @@ func TestClientConnectAuthRPCAndMuxFollowStream(t *testing.T) {
 			case "settings/update":
 				patch, _ := reqEnv.Payload.Args["patch"].(map[string]any)
 				if cards, ok := patch["cards"].(map[string]any); ok {
-					if content, ok := cards[protocol.DSHDefaultPersonaName].(string); ok {
+					if content, ok := cards["测试角色"].(string); ok {
 						mu.Lock()
 						savedPersona = content
 						mu.Unlock()
@@ -269,7 +269,7 @@ func TestClientConnectAuthRPCAndMuxFollowStream(t *testing.T) {
 				// Verify soul-md memory disabledCards guard is always written.
 				mem, _ := patch["memory"].(map[string]any)
 				disabledRaw, _ := json.Marshal(mem["disabledCards"])
-				if !strings.Contains(string(disabledRaw), protocol.DSHDefaultPersonaName) {
+				if !strings.Contains(string(disabledRaw), "测试角色") {
 					writeErr("settings/rejected", "missing memory.disabledCards guard")
 					return
 				}
@@ -323,22 +323,22 @@ func TestClientConnectAuthRPCAndMuxFollowStream(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// 2. EnsureDefaultPersona seeds soul-md card with memory.disabledCards guard (the fake DSH rejects a write without it).
-	if err := client.EnsureDefaultPersona(ctx); err != nil {
-		t.Fatalf("EnsureDefaultPersona failed: %v", err)
+	// 2. UpsertPersona writes a persona card with memory.disabledCards guard (the fake DSH rejects a write without it).
+	if err := client.UpsertPersona(ctx, "测试角色", "# 测试角色人设", true); err != nil {
+		t.Fatalf("UpsertPersona failed: %v", err)
 	}
 	desc, err := client.DescribeSettings(ctx)
 	if err != nil {
-		t.Fatalf("DescribeSettings after seeding: %v", err)
+		t.Fatalf("DescribeSettings after upsert: %v", err)
 	}
 	seeded := false
 	for _, ns := range desc.Namespaces {
-		if ns.Ns == "soul-md" && strings.Contains(string(ns.Value), "沐小葵") {
+		if ns.Ns == "soul-md" && strings.Contains(string(ns.Value), "测试角色人设") {
 			seeded = true
 		}
 	}
 	if !seeded {
-		t.Fatalf("expected seeded Mu Xiaokui persona card in soul-md, got %+v", desc.Namespaces)
+		t.Fatalf("expected upserted persona card in soul-md, got %+v", desc.Namespaces)
 	}
 
 	// WebSession exchanges the launch token at GET /?token=... for an independent v1 browser session cookie
@@ -830,13 +830,10 @@ func TestGetProvidersSnapshotCancelsSiblingsFailFastOnError(t *testing.T) {
 	}
 }
 
-func TestClientRemoveQueueItemAndPersonaUpgradeMatrix(t *testing.T) {
+func TestClientRemoveQueueItem(t *testing.T) {
 	var (
-		mu              sync.Mutex
-		activeCard      = protocol.DSHDefaultPersonaName
-		cards           = map[string]any{}
-		updateCount     int
-		lastQueueReq    map[string]any
+		mu           sync.Mutex
+		lastQueueReq map[string]any
 	)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -863,53 +860,6 @@ func TestClientRemoveQueueItemAndPersonaUpgradeMatrix(t *testing.T) {
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"type":"server-response","rpcId":"q1","result":{"ok":true,"value":{}}}`))
-		case "/api/settings/describe":
-			mu.Lock()
-			cardsCopy := make(map[string]any, len(cards))
-			for k, v := range cards {
-				cardsCopy[k] = v
-			}
-			act := activeCard
-			mu.Unlock()
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"type":  "server-response",
-				"rpcId": "d1",
-				"result": map[string]any{
-					"ok": true,
-					"value": map[string]any{
-						"writable":    true,
-						"hasDocument": true,
-						"namespaces": []map[string]any{
-							{
-								"ns":       "soul-md",
-								"revision": 1,
-								"value": map[string]any{
-									"active": act,
-									"cards":  cardsCopy,
-								},
-							},
-						},
-					},
-				},
-			})
-		case "/api/settings/update":
-			var reqEnv rpcRequestEnvelope
-			_ = json.NewDecoder(r.Body).Decode(&reqEnv)
-			patch, _ := reqEnv.Payload.Args["patch"].(map[string]any)
-			mu.Lock()
-			updateCount++
-			if patchCards, ok := patch["cards"].(map[string]any); ok {
-				for k, v := range patchCards {
-					cards[k] = v
-				}
-			}
-			if a, ok := patch["active"].(string); ok && a != "" {
-				activeCard = a
-			}
-			mu.Unlock()
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"type":"server-response","rpcId":"u1","result":{"ok":true,"value":{}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -924,7 +874,7 @@ func TestClientRemoveQueueItemAndPersonaUpgradeMatrix(t *testing.T) {
 	}
 	defer client.Close()
 
-	// 1. RemoveQueueItem sends exact session/updateQueue remove payload.
+	// RemoveQueueItem sends exact session/updateQueue remove payload.
 	if err := client.RemoveQueueItem(ctx, "sess-42", "item-9"); err != nil {
 		t.Fatalf("RemoveQueueItem failed: %v", err)
 	}
@@ -934,54 +884,6 @@ func TestClientRemoveQueueItemAndPersonaUpgradeMatrix(t *testing.T) {
 	if !strings.Contains(string(rawQ), `"sessionId":"sess-42"`) || !strings.Contains(string(rawQ), `"itemId":"item-9"`) || !strings.Contains(string(rawQ), `"kind":"remove"`) {
 		t.Fatalf("unexpected session/updateQueue payload: %s", string(rawQ))
 	}
-
-	// 2. Both v1 and v2 legacy default persona cards are automatically upgraded to the latest built-in prompt.
-	for _, legacyCard := range []string{legacyDefaultMuXiaokuiPersonaMD, legacyOralDefaultMuXiaokuiPersonaMD} {
-		mu.Lock()
-		cards[protocol.DSHDefaultPersonaName] = legacyCard
-		updateCount = 0
-		mu.Unlock()
-		if err := client.EnsureDefaultPersona(ctx); err != nil {
-			t.Fatalf("EnsureDefaultPersona legacy upgrade failed: %v", err)
-		}
-		mu.Lock()
-		if updateCount != 1 || cards[protocol.DSHDefaultPersonaName] != strings.TrimSpace(DefaultMuXiaokuiPersonaMD) {
-			t.Fatalf("expected legacy default card upgraded once, count=%d card=%v", updateCount, cards[protocol.DSHDefaultPersonaName])
-		}
-		mu.Unlock()
-	}
-
-	// 3. Re-running on already upgraded card is a no-op (0 writes).
-	if err := client.EnsureDefaultPersona(ctx); err != nil {
-		t.Fatalf("EnsureDefaultPersona idempotent failed: %v", err)
-	}
-	mu.Lock()
-	if updateCount != 1 {
-		t.Fatalf("expected 0 extra updates on current default card, got %d", updateCount)
-	}
-	// 4. User-customized default card is never overwritten.
-	cards[protocol.DSHDefaultPersonaName] = "# 用户自己写的人设\n请勿覆盖"
-	mu.Unlock()
-	if err := client.EnsureDefaultPersona(ctx); err != nil {
-		t.Fatalf("EnsureDefaultPersona custom default failed: %v", err)
-	}
-	mu.Lock()
-	if updateCount != 1 || cards[protocol.DSHDefaultPersonaName] != "# 用户自己写的人设\n请勿覆盖" {
-		t.Fatalf("user-customized default card was overwritten: count=%d card=%v", updateCount, cards[protocol.DSHDefaultPersonaName])
-	}
-	// 5. Active non-default user persona card is never hijacked even if default card is legacy/missing.
-	delete(cards, protocol.DSHDefaultPersonaName)
-	activeCard = "my-other-persona"
-	cards["my-other-persona"] = "# 另一位角色\n正常生效中"
-	mu.Unlock()
-	if err := client.EnsureDefaultPersona(ctx); err != nil {
-		t.Fatalf("EnsureDefaultPersona non-default active failed: %v", err)
-	}
-	mu.Lock()
-	if updateCount != 1 || activeCard != "my-other-persona" {
-		t.Fatalf("non-default active persona was hijacked: count=%d active=%q", updateCount, activeCard)
-	}
-	mu.Unlock()
 }
 
 func TestUpsertPersonaFailClosedOnDescribeErrorAndPreservesOtherCards(t *testing.T) {

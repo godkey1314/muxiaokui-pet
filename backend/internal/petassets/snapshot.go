@@ -84,7 +84,7 @@ func hashFramePairs(pairs [][2]string) [][2]string {
 
 // SnapshotFromBundleDir validates an extracted bundle pet-assets directory and returns per-entry content hashes.
 func SnapshotFromBundleDir(srcDir string) (CharacterAssetSnapshot, error) {
-	plan, err := planImportedCharacterAssets(srcDir, false)
+	plan, err := planImportedCharacterAssets(srcDir)
 	if err != nil {
 		return CharacterAssetSnapshot{}, err
 	}

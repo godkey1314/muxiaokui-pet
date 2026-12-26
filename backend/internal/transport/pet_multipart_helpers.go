@@ -106,8 +106,6 @@ func (h *petHandlers) writePetAssetError(w http.ResponseWriter, reqID string, er
 		writeCodedError(w, h.logger, errcode.InvalidPetParam, publicPackErrorDetail(err, petassets.ErrInvalidParam, "桌宠素材参数超出允许范围"))
 	case errors.Is(err, petassets.ErrInvalidFilePath):
 		writeCodedError(w, h.logger, errcode.InvalidFilePath, publicPackErrorDetail(err, petassets.ErrInvalidFilePath, "桌宠素材路径无效"))
-	case errors.Is(err, petassets.ErrBuiltinReadOnly):
-		writeCodedError(w, h.logger, errcode.BuiltinPetAssetReadOnly, publicPackErrorDetail(err, petassets.ErrBuiltinReadOnly, "内置素材受保护只读"))
 	case errors.Is(err, petassets.ErrAssetNotFound):
 		writeCodedError(w, h.logger, errcode.PetAssetNotFound, publicPackErrorDetail(err, petassets.ErrAssetNotFound, "桌宠素材不存在"))
 	case errors.Is(err, petassets.ErrAssetAlreadyExists):

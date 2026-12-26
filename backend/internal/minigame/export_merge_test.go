@@ -151,9 +151,9 @@ func TestExportGameZipInspectAndFingerprint(t *testing.T) {
 		t.Fatalf("expected InspectGameDir to observe updated name, got %q err=%v", m2.Name, err)
 	}
 
-	// Built-in / invalid ids are rejected for export.
-	if _, err := mgr.ExportGameZip(ctx, "protocol_demo"); !errors.Is(err, ErrBuiltinReadOnly) {
-		t.Fatalf("expected ErrBuiltinReadOnly exporting builtin game, got %v", err)
+	// Missing or malformed ids are rejected for export (no built-in prefix restriction).
+	if _, err := mgr.ExportGameZip(ctx, "protocol_demo"); !errors.Is(err, ErrGameNotFound) {
+		t.Fatalf("expected ErrGameNotFound exporting non-existent valid id, got %v", err)
 	}
 	if _, err := mgr.ExportGameZip(ctx, "Bad ID!"); !errors.Is(err, ErrInvalidGameID) {
 		t.Fatalf("expected ErrInvalidGameID for malformed id, got %v", err)

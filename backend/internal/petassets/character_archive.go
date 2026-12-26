@@ -55,7 +55,7 @@ func (m *Manager) ExportCharacterAssetsToZip(ctx context.Context, zw *zip.Writer
 		return err
 	}
 
-	// Copy only valid item/animation records whose files exist on disk; builtin preservation is decided on import.
+	// Copy only valid item/animation records whose files exist on disk.
 	exportCat := catalogFile{
 		Version:        2,
 		ItemCategories: append([]protocol.PetItemCategorySpec(nil), cat.ItemCategories...),
@@ -194,11 +194,11 @@ func (m *Manager) ExportCharacterAssetsToZip(ctx context.Context, zw *zip.Writer
 
 // ImportCharacterAssetsFromDir validates and replaces this character scope's items, animations, and rules
 // from an extracted bundle pet-assets directory. Existing invalid entries are rejected before commit.
-func (m *Manager) ImportCharacterAssetsFromDir(ctx context.Context, srcDir string, preserveBuiltinFlag bool) error {
+func (m *Manager) ImportCharacterAssetsFromDir(ctx context.Context, srcDir string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	plan, err := planImportedCharacterAssets(srcDir, preserveBuiltinFlag)
+	plan, err := planImportedCharacterAssets(srcDir)
 	if err != nil {
 		return err
 	}

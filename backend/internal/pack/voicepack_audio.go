@@ -19,7 +19,7 @@ func (l *Loader) SaveVoicePackLineAudio(ctx context.Context, packID, lineID stri
 		return protocol.VoicePackView{}, err
 	}
 	id := strings.TrimSpace(packID)
-	if err := l.ValidateWritablePackID(id); err != nil {
+	if err := l.ValidatePackID(id); err != nil {
 		return protocol.VoicePackView{}, err
 	}
 	cleanLineID := strings.TrimSpace(lineID)
@@ -110,7 +110,7 @@ func (l *Loader) DeleteVoicePackLineAudio(ctx context.Context, packID, lineID st
 		return protocol.VoicePackView{}, err
 	}
 	id := strings.TrimSpace(packID)
-	if err := l.ValidateWritablePackID(id); err != nil {
+	if err := l.ValidatePackID(id); err != nil {
 		return protocol.VoicePackView{}, err
 	}
 	cleanLineID := strings.TrimSpace(lineID)

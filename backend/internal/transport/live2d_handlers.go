@@ -190,7 +190,7 @@ func (h *live2dHandlers) handleStudioImportLive2D(w http.ResponseWriter, r *http
 	reqID := requestIDFromContext(r.Context())
 	requestedID := strings.TrimSpace(r.URL.Query().Get("id"))
 	if requestedID != "" {
-		if err := h.live2d.ValidateWritableModelID(requestedID); err != nil {
+		if err := h.live2d.ValidateModelID(requestedID); err != nil {
 			writeLive2DError(w, h.logger, reqID, err)
 			return
 		}
@@ -338,8 +338,6 @@ func writeLive2DError(w http.ResponseWriter, logger *slog.Logger, reqID string, 
 		writeCodedError(w, logger, errcode.InvalidFilePath, publicPackErrorDetail(err, live2d.ErrInvalidFilePath, "Live2D 资源路径无效"))
 	case errors.Is(err, live2d.ErrInvalidDisplayParam):
 		writeCodedError(w, logger, errcode.InvalidDisplayParam, publicPackErrorDetail(err, live2d.ErrInvalidDisplayParam, "模型参数超出允许范围"))
-	case errors.Is(err, live2d.ErrBuiltinReadOnly):
-		writeCodedError(w, logger, errcode.BuiltinLive2DReadOnly, publicPackErrorDetail(err, live2d.ErrBuiltinReadOnly, "内置默认模型受保护只读"))
 	case errors.Is(err, live2d.ErrModelNotFound):
 		writeCodedError(w, logger, errcode.Live2DNotFound, publicPackErrorDetail(err, live2d.ErrModelNotFound, "Live2D 模型或资源文件不存在"))
 	case errors.Is(err, live2d.ErrModelAlreadyExists):

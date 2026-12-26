@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,7 +26,12 @@ func FingerprintModelDir(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve model dir: %w", err)
 	}
-	var rels []string
+	var (
+		rels           []string
+		metaRel        string
+		entryRel       string
+		entryRelDepth  = 999
+	)
 	walkErr := filepath.WalkDir(dir, func(p string, d os.DirEntry, wErr error) error {
 		if wErr != nil {
 			return wErr
@@ -44,12 +50,29 @@ func FingerprintModelDir(dir string) (string, error) {
 			return rErr
 		}
 		normRel := filepath.ToSlash(rel)
-		if !isAllowedLive2DImportFile(normRel) && !strings.EqualFold(normRel, metaFileName) {
+		if isIgnoredArchiveEntry(normRel) {
+			return nil
+		}
+		isMeta := strings.EqualFold(normRel, metaFileName)
+		if !isAllowedLive2DImportFile(normRel) && !isMeta {
 			return nil
 		}
 		realFile, evalErr := filepath.EvalSymlinks(p)
 		if evalErr != nil || !isSubpath(realRoot, realFile) {
 			return nil
+		}
+		if isMeta {
+			if metaRel == "" || normRel == metaFileName || (metaRel != metaFileName && normRel < metaRel) {
+				metaRel = normRel
+			}
+			return nil
+		}
+		if strings.HasSuffix(strings.ToLower(normRel), ".model3.json") {
+			depth := strings.Count(normRel, "/")
+			if depth < entryRelDepth || (depth == entryRelDepth && (entryRel == "" || normRel < entryRel)) {
+				entryRel = normRel
+				entryRelDepth = depth
+			}
 		}
 		rels = append(rels, normRel)
 		return nil
@@ -70,6 +93,22 @@ func FingerprintModelDir(dir string) (string, error) {
 		_, _ = io.WriteString(h, hex.EncodeToString(sum[:]))
 		_, _ = h.Write([]byte{'\n'})
 	}
+	var rawMeta []byte
+	if metaRel != "" {
+		metaFull := filepath.Join(dir, filepath.FromSlash(metaRel))
+		if mInfo, sErr := os.Lstat(metaFull); sErr == nil && !mInfo.IsDir() && mInfo.Mode()&os.ModeSymlink == 0 && mInfo.Size() <= maxMetaJSONBytes {
+			data, rErr := os.ReadFile(metaFull)
+			if rErr != nil {
+				return "", fmt.Errorf("read live2d file %s: %w", metaRel, rErr)
+			}
+			rawMeta = data
+		}
+	}
+	metaDigest := sha256.Sum256(canonicalizeMetaForFingerprint(rawMeta, entryRel))
+	_, _ = io.WriteString(h, metaFileName)
+	_, _ = h.Write([]byte{0})
+	_, _ = io.WriteString(h, hex.EncodeToString(metaDigest[:]))
+	_, _ = h.Write([]byte{'\n'})
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
@@ -96,4 +135,35 @@ func (m *Manager) ModelFingerprint(ctx context.Context, modelID string) (string,
 		return "", false, err
 	}
 	return fp, true, nil
+}
+
+// canonicalizeMetaForFingerprint normalizes live2d-meta.json to its effective content metadata
+// (stripping the slot-bound ID field and JSON whitespace/CRLF formatting, filling omitted
+// entryFile/name with the same fallback rules used by ImportModelFromDir, and synthesizing
+// equivalent defaults when live2d-meta.json is absent).
+func canonicalizeMetaForFingerprint(raw []byte, discoveredEntry string) []byte {
+	var meta modelMeta
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &meta); err != nil {
+			return raw
+		}
+	}
+	entry := strings.TrimSpace(discoveredEntry)
+	if entry == "" {
+		entry = strings.ReplaceAll(strings.TrimSpace(meta.EntryFile), "\\", "/")
+	}
+	name := strings.TrimSpace(meta.Name)
+	if name == "" && entry != "" {
+		name = inferNameFromEntry(entry, "")
+	}
+	normalized := modelMeta{
+		Name:        name,
+		Description: strings.TrimSpace(meta.Description),
+		EntryFile:   entry,
+	}
+	out, err := json.Marshal(normalized)
+	if err != nil {
+		return raw
+	}
+	return out
 }

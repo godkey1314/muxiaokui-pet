@@ -16,6 +16,7 @@ import (
 	"muxiaokui-companion/internal/envcheck"
 	"muxiaokui-companion/internal/live2d"
 	"muxiaokui-companion/internal/protocol"
+	"muxiaokui-companion/internal/store"
 )
 
 func TestPetSyncHubPublishSubscribeAndClose(t *testing.T) {
@@ -105,7 +106,15 @@ func TestStudioMetricsAndLive2DPreviewSSEEndToEnd(t *testing.T) {
 	seedMinimalLive2DDir(t, live2dDir, "muxiaokui")
 	seedMinimalLive2DDir(t, live2dDir, "local-alt")
 
-	l2dMgr := live2d.NewManager(live2dDir, nil)
+	st, err := store.Open(filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	l2dMgr := live2d.NewManager(live2dDir, st)
+	if _, err := l2dMgr.SetActiveModel(context.Background(), "muxiaokui"); err != nil {
+		t.Fatalf("SetActiveModel(muxiaokui): %v", err)
+	}
 	det := envcheck.NewDetector(t.TempDir(), t.TempDir(), nil)
 	metrics := envcheck.NewMetricsCollector(det, func(context.Context) string { return t.TempDir() }, nil)
 	defer metrics.Close()

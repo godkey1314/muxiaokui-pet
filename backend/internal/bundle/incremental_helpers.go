@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,23 +14,21 @@ import (
 )
 
 func (s *Service) importLegacyPackIncremental(ctx context.Context, zipPath, stageDir string, opts IncrementalImportOptions) (protocol.BundleImportResult, error) {
-	meta := readPackManifestMeta(stageDir)
-	targetID := strings.TrimSpace(opts.RequestedPackID)
-	if targetID == "" && meta.ID != "" && strings.HasPrefix(meta.ID, pack.PrivatePackPrefix) {
-		targetID = meta.ID
-	}
-	mergeable := false
-	if s.packs != nil && targetID != "" && strings.HasPrefix(targetID, pack.PrivatePackPrefix) {
-		if _, statErr := os.Lstat(filepath.Join(s.packs.PacksDir(), targetID)); statErr == nil {
-			mergeable = true
+	if s.packs != nil && strings.TrimSpace(opts.RequestedPackID) != "" {
+		if err := s.packs.ValidatePackID(strings.TrimSpace(opts.RequestedPackID)); err != nil {
+			return protocol.BundleImportResult{}, err
 		}
 	}
-	if !mergeable {
+	meta := readPackManifestMeta(stageDir)
+	resolvedPack := s.resolveIncomingPackTarget(opts.RequestedPackID, nil, stageDir)
+	targetID := resolvedPack.TargetID
+	if !resolvedPack.Exists {
 		return s.ImportBundle(ctx, zipPath, opts.ImportOptions)
 	}
+	packWasEmpty := opts.AutoActivateEmpty && s.packs != nil && s.packs.ActivePackID(ctx) == ""
 	sel := protocol.BundleSelection{}
 	if opts.Selection == nil {
-		preview, pErr := s.previewVoicePackDir(ctx, stageDir, meta.ID, meta.Name)
+		preview, pErr := s.previewVoicePackDir(ctx, stageDir, targetID, meta.ID, meta.Name)
 		if pErr != nil {
 			return protocol.BundleImportResult{}, pErr
 		}
@@ -54,7 +53,7 @@ func (s *Service) importLegacyPackIncremental(ctx context.Context, zipPath, stag
 	if view, vErr := s.findPackView(ctx, targetID); vErr == nil {
 		result.VoicePack = &view
 	}
-	if opts.Activate && result.VoicePack != nil {
+	if (opts.Activate || packWasEmpty) && result.VoicePack != nil {
 		if activePack, aErr := s.packs.SetActivePack(ctx, targetID); aErr == nil {
 			result.VoicePack = &activePack
 		}
@@ -237,4 +236,166 @@ func (s *Service) mergeSelectedBindings(
 		*warnings = append(*warnings, fmt.Sprintf("%d 条小游戏绑定因引用缺失或不存在已跳过", len(skipped)))
 	}
 	return len(appliedKeys) > 0, nil
+}
+
+type emptyDomainSnapshot struct {
+	live2d  bool
+	pack    bool
+	persona bool
+}
+
+// snapshotEmptyDomains captures each domain's pre-import empty activation state independently so
+// AutoActivateEmpty activates only domains that had no active target before import without ever
+// hijacking another domain's already-active configuration.
+func (s *Service) snapshotEmptyDomains(ctx context.Context, opts ImportOptions) emptyDomainSnapshot {
+	if !opts.AutoActivateEmpty {
+		return emptyDomainSnapshot{}
+	}
+	var snap emptyDomainSnapshot
+	if s.live2d != nil && s.live2d.EffectiveActiveModelID(ctx) == "" {
+		snap.live2d = true
+	}
+	if s.packs != nil && s.packs.ActivePackID(ctx) == "" {
+		snap.pack = true
+	}
+	if s.personas != nil {
+		list := s.personas.ListPersonas(ctx)
+		if (!list.DSHInstalled || list.DSHReady) && strings.TrimSpace(list.Active) == "" {
+			snap.persona = true
+		}
+	}
+	return snap
+}
+
+func (s *Service) applyDomainActivation(
+	ctx context.Context,
+	opts ImportOptions,
+	empty emptyDomainSnapshot,
+	result *protocol.BundleImportResult,
+) {
+	if result.Live2D != nil && s.live2d != nil && (opts.Activate || empty.live2d) {
+		if activeView, aErr := s.live2d.SetActiveModel(ctx, result.Live2D.ID); aErr == nil {
+			result.Live2D = &activeView
+		}
+	}
+	if result.VoicePack != nil && s.packs != nil && (opts.Activate || empty.pack) {
+		if activePack, aErr := s.packs.SetActivePack(ctx, result.VoicePack.ID); aErr == nil {
+			result.VoicePack = &activePack
+		}
+	}
+}
+
+func resolveBundleLive2DModelSrc(stageDir string) string {
+	live2dRoot := filepath.Join(stageDir, protocol.BundleFolderLive2D)
+	modelSrc := filepath.Join(live2dRoot, "model")
+	if info, err := os.Stat(modelSrc); err == nil && info.IsDir() {
+		return modelSrc
+	}
+	return live2dRoot
+}
+
+func readLive2DMetaID(modelSrc string) string {
+	if strings.TrimSpace(modelSrc) == "" {
+		return ""
+	}
+	entries, err := os.ReadDir(modelSrc)
+	if err != nil {
+		return ""
+	}
+	metaPath := ""
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		if strings.EqualFold(ent.Name(), "live2d-meta.json") {
+			metaPath = filepath.Join(modelSrc, ent.Name())
+			break
+		}
+	}
+	if metaPath == "" {
+		return ""
+	}
+	info, err := os.Lstat(metaPath)
+	if err != nil || info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > maxBundleJSONBytes {
+		return ""
+	}
+	raw, err := os.ReadFile(metaPath)
+	if err != nil {
+		return ""
+	}
+	var meta struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(raw, &meta) != nil {
+		return ""
+	}
+	return strings.TrimSpace(meta.ID)
+}
+
+type resolvedLive2DTarget struct {
+	TargetID     string
+	ExistingView protocol.Live2DModelView
+	Exists       bool
+}
+
+// resolveIncomingLive2DTarget is the single source of truth across preview, incremental merge, and
+// full import for resolving which local Live2D model ID an incoming bundle targets:
+// explicit requestedID -> manifest.Live2D.ID -> live2d-meta.json id (or "" to auto-allocate).
+// All valid Live2D model IDs are treated uniformly without special built-in protection or remapping.
+func (s *Service) resolveIncomingLive2DTarget(
+	ctx context.Context,
+	requestedID string,
+	manifest *protocol.BundleManifest,
+	modelSrc string,
+) resolvedLive2DTarget {
+	cand := strings.TrimSpace(requestedID)
+	if cand == "" && manifest != nil && manifest.Live2D != nil {
+		cand = strings.TrimSpace(manifest.Live2D.ID)
+	}
+	if cand == "" {
+		cand = readLive2DMetaID(modelSrc)
+	}
+	if cand == "" {
+		return resolvedLive2DTarget{}
+	}
+	out := resolvedLive2DTarget{TargetID: cand}
+	if s.live2d != nil {
+		if v, err := s.live2d.GetModelView(ctx, cand); err == nil {
+			out.ExistingView = v
+			out.Exists = true
+		}
+	}
+	return out
+}
+
+type resolvedPackTarget struct {
+	TargetID string
+	Exists   bool
+}
+
+// resolveIncomingPackTarget is the single source of truth across preview, incremental merge, and
+// full import for resolving which local voice pack ID an incoming bundle targets:
+// explicit requestedID -> manifest.VoicePack.ID -> voice-pack/manifest.json id (or "" to auto-allocate).
+func (s *Service) resolveIncomingPackTarget(
+	requestedID string,
+	manifest *protocol.BundleManifest,
+	packDir string,
+) resolvedPackTarget {
+	cand := strings.TrimSpace(requestedID)
+	if cand == "" && manifest != nil && manifest.VoicePack != nil {
+		cand = strings.TrimSpace(manifest.VoicePack.ID)
+	}
+	if cand == "" && packDir != "" {
+		cand = readPackManifestMeta(packDir).ID
+	}
+	if cand == "" {
+		return resolvedPackTarget{}
+	}
+	out := resolvedPackTarget{TargetID: cand}
+	if s.packs != nil && s.packs.ValidatePackID(cand) == nil {
+		if _, statErr := os.Lstat(filepath.Join(s.packs.PacksDir(), cand)); statErr == nil {
+			out.Exists = true
+		}
+	}
+	return out
 }

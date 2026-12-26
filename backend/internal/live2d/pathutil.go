@@ -142,24 +142,18 @@ func isValidModelID(id string) bool {
 	if id == "" || len(id) > 64 {
 		return false
 	}
-	for _, r := range id {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+	first := id[0]
+	if !((first >= 'a' && first <= 'z') || (first >= '0' && first <= '9')) {
+		return false
+	}
+	for i := 1; i < len(id); i++ {
+		c := id[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
 			continue
 		}
 		return false
 	}
-	return true
-}
-
-func isValidPrivateModelID(id string) bool {
-	if !strings.HasPrefix(id, PrivateModelPrefix) || len(id) <= len(PrivateModelPrefix) || len(id) > 64 {
-		return false
-	}
-	first := id[len(PrivateModelPrefix)]
-	if !((first >= 'a' && first <= 'z') || (first >= '0' && first <= '9')) {
-		return false
-	}
-	return isValidModelID(id)
+	return !isWindowsReservedName(id)
 }
 
 func slugifyForID(raw string) string {

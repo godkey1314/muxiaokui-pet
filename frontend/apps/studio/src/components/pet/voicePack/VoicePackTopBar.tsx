@@ -1,9 +1,8 @@
-import type { SynthesizeVoicePackResponse, VoicePackView } from "@muxiaokui/shared";
+import type { SynthesizeVoicePackResponse } from "@muxiaokui/shared";
 import { ZineButton, ZineTicket } from "../../ZineUI";
 import type { VoiceDraftSlot, VoicePackStats } from "./voicePackDraftHelpers";
 
 export interface VoicePackTopBarPackSummary {
-	voicePack: VoicePackView | null;
 	draftSlots: readonly VoiceDraftSlot[];
 	stats: VoicePackStats;
 }
@@ -13,7 +12,6 @@ export interface VoicePackTopBarStatus {
 	loading: boolean;
 	isPackAligned: boolean;
 	saving: boolean;
-	isReadonly: boolean;
 	isDirty: boolean;
 	anyWriteBusy: boolean;
 	canSynthesize: boolean;
@@ -36,13 +34,12 @@ export interface VoicePackTopBarProps {
 }
 
 export function VoicePackTopBar({ pack, status, actions }: VoicePackTopBarProps) {
-	const { voicePack, draftSlots, stats } = pack;
+	const { draftSlots, stats } = pack;
 	const {
 		selectedModelName,
 		loading,
 		isPackAligned,
 		saving,
-		isReadonly,
 		isDirty,
 		anyWriteBusy,
 		canSynthesize,
@@ -81,7 +78,7 @@ export function VoicePackTopBar({ pack, status, actions }: VoicePackTopBarProps)
 					>
 						{loading ? "加载中..." : "刷新"}
 					</ZineButton>
-					{!isReadonly && isDirty && (
+					{isDirty && (
 						<ZineButton
 							variant="default"
 							size="sm"
@@ -94,7 +91,7 @@ export function VoicePackTopBar({ pack, status, actions }: VoicePackTopBarProps)
 					<ZineButton
 						variant="default"
 						size="sm"
-						disabled={packBlocked || isReadonly || anyWriteBusy || !isDirty}
+						disabled={packBlocked || anyWriteBusy || !isDirty}
 						onClick={actions.onSaveAll}
 					>
 						{saving ? "保存中..." : isDirty ? "保存全部台词" : "台词已保存"}
@@ -102,9 +99,7 @@ export function VoicePackTopBar({ pack, status, actions }: VoicePackTopBarProps)
 					<ZineButton
 						variant="primary"
 						size="sm"
-						disabled={
-							packBlocked || isReadonly || anyWriteBusy || stats.totalLines === 0 || !canSynthesize
-						}
+						disabled={packBlocked || anyWriteBusy || stats.totalLines === 0 || !canSynthesize}
 						title={synthBlockedHint}
 						onClick={actions.onBatchSynthesize}
 					>
@@ -114,19 +109,6 @@ export function VoicePackTopBar({ pack, status, actions }: VoicePackTopBarProps)
 					</ZineButton>
 				</div>
 			</div>
-
-			{!packBlocked && voicePack && isReadonly && (
-				<div
-					className="rounded-lg px-3 py-1.5 text-[11px] font-bold"
-					style={{
-						background: "var(--color-warning-light)",
-						color: "var(--color-warning-text)",
-						border: "1px solid var(--color-amber-400)",
-					}}
-				>
-					当前角色包为只读状态，请切换到你自己的角色包后再编辑台词和生成配音。
-				</div>
-			)}
 
 			{synthBusyId !== null && (
 				<div

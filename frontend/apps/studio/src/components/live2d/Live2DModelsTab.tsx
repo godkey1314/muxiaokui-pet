@@ -53,10 +53,6 @@ export function Live2DModelsTab({ charData, mutations }: Live2DModelsTabProps) {
 										</button>
 										<div className="flex shrink-0 flex-wrap justify-end gap-1">
 											{item.active && <ZineStamp label="启用中" tone="success" />}
-											<ZineStamp
-												label={item.builtin ? "默认内置" : "本地导入"}
-												tone={item.builtin ? "info" : "neutral"}
-											/>
 										</div>
 									</div>
 
@@ -99,35 +95,34 @@ export function Live2DModelsTab({ charData, mutations }: Live2DModelsTabProps) {
 									>
 										导出角色包
 									</ZineButton>
-									{!item.builtin &&
-										(isConfirming ? (
-											<>
-												<ZineButton
-													variant="danger"
-													size="sm"
-													disabled={mutations.deletingId !== null}
-													onClick={() => void mutations.handleDelete(item.id)}
-												>
-													{mutations.deletingId === item.id ? "删除中..." : "确认删除"}
-												</ZineButton>
-												<ZineButton
-													variant="default"
-													size="sm"
-													onClick={() => mutations.setConfirmDeleteId(null)}
-												>
-													取消
-												</ZineButton>
-											</>
-										) : (
+									{isConfirming ? (
+										<>
 											<ZineButton
 												variant="danger"
 												size="sm"
 												disabled={mutations.deletingId !== null}
-												onClick={() => mutations.setConfirmDeleteId(item.id)}
+												onClick={() => void mutations.handleDelete(item.id)}
 											>
-												删除
+												{mutations.deletingId === item.id ? "删除中..." : "确认删除"}
 											</ZineButton>
-										))}
+											<ZineButton
+												variant="default"
+												size="sm"
+												onClick={() => mutations.setConfirmDeleteId(null)}
+											>
+												取消
+											</ZineButton>
+										</>
+									) : (
+										<ZineButton
+											variant="danger"
+											size="sm"
+											disabled={mutations.deletingId !== null}
+											onClick={() => mutations.setConfirmDeleteId(item.id)}
+										>
+											删除
+										</ZineButton>
+									)}
 								</div>
 							</div>
 						);
@@ -273,10 +268,10 @@ export function Live2DModelsTab({ charData, mutations }: Live2DModelsTabProps) {
 					</section>
 				</div>
 
-				{selectedModel && !selectedModel.builtin ? (
+				{selectedModel && (
 					<div className="zine-clean-paper space-y-2.5 p-4 text-xs">
 						<div className="flex items-center justify-between gap-2">
-							<span className="font-extrabold">编辑自定义形象信息</span>
+							<span className="font-extrabold">编辑形象信息</span>
 							<ZineButton
 								variant="primary"
 								size="sm"
@@ -305,20 +300,7 @@ export function Live2DModelsTab({ charData, mutations }: Live2DModelsTabProps) {
 							/>
 						</label>
 					</div>
-				) : selectedModel ? (
-					<div
-						className="zine-clean-paper space-y-1.5 p-3.5 text-[11px] leading-relaxed"
-						style={{ color: "var(--zine-paper-fg-2)" }}
-					>
-						<div className="font-extrabold" style={{ color: "var(--zine-paper-fg)" }}>
-							默认形象说明
-						</div>
-						<p>
-							当前选中的默认内置形象受保护，不可覆盖或删除；你可以直接在左侧调整大小和位置并保存，也可以在上方导入自己的
-							Live2D 形象压缩包。
-						</p>
-					</div>
-				) : null}
+				)}
 			</div>
 		</div>
 	);

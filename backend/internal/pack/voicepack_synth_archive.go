@@ -26,7 +26,7 @@ func (l *Loader) SynthesizeVoicePack(
 		return protocol.SynthesizeVoicePackResponse{}, err
 	}
 	id := strings.TrimSpace(packID)
-	if err := l.ValidateWritablePackID(id); err != nil {
+	if err := l.ValidatePackID(id); err != nil {
 		return protocol.SynthesizeVoicePackResponse{}, err
 	}
 	if synthFn == nil {

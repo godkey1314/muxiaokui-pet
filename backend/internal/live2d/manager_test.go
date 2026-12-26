@@ -92,7 +92,7 @@ func TestManagerLifecycleAndSQLitePersistence(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
 	rootDir := filepath.Join(tmp, "live2d")
-	createMinimalLive2DDir(t, filepath.Join(rootDir, DefaultModelID), "muxiaokui_sit")
+	createMinimalLive2DDir(t, filepath.Join(rootDir, "muxiaokui"), "muxiaokui_sit")
 
 	st, err := store.Open(filepath.Join(tmp, "app.db"))
 	if err != nil {
@@ -102,42 +102,51 @@ func TestManagerLifecycleAndSQLitePersistence(t *testing.T) {
 
 	mgr := NewManager(rootDir, st)
 
+	// ValidateModelID accepts normal lowercase IDs (including muxiaokui) and rejects reserved/malformed IDs.
+	for _, okID := range []string{"muxiaokui", "local-ok", "model_01"} {
+		if err := mgr.ValidateModelID(okID); err != nil {
+			t.Fatalf("expected valid model ID %q, got %v", okID, err)
+		}
+	}
+	for _, badID := range []string{"", "-bad", "_bad", "local-BAD!ID", "con", "aux", "../escape"} {
+		if err := mgr.ValidateModelID(badID); !errors.Is(err, ErrInvalidModelID) {
+			t.Fatalf("expected ErrInvalidModelID for %q, got %v", badID, err)
+		}
+	}
+
 	list, err := mgr.ListModels(ctx)
 	if err != nil {
 		t.Fatalf("ListModels: %v", err)
 	}
-	if list.ActiveModelID != DefaultModelID || len(list.Items) != 1 {
+	if list.ActiveModelID != "muxiaokui" || len(list.Items) != 1 {
 		t.Fatalf("unexpected initial list: active=%q len=%d", list.ActiveModelID, len(list.Items))
 	}
-	builtin := list.Items[0]
-	if !builtin.Builtin || !builtin.Active || builtin.EntryFile != "muxiaokui_sit.model3.json" {
-		t.Fatalf("unexpected builtin muxiaokui metadata: %+v", builtin)
+	firstModel := list.Items[0]
+	if firstModel.Builtin || !firstModel.Active || firstModel.EntryFile != "muxiaokui_sit.model3.json" {
+		t.Fatalf("unexpected muxiaokui metadata: %+v", firstModel)
 	}
-	if len(builtin.Expressions) != 1 || builtin.Expressions[0] != "smile" {
-		t.Fatalf("unexpected expressions: %v", builtin.Expressions)
+	if len(firstModel.Expressions) != 1 || firstModel.Expressions[0] != "smile" {
+		t.Fatalf("unexpected expressions: %v", firstModel.Expressions)
 	}
-	if len(builtin.MotionGroups) != 2 || builtin.MotionGroups[0] != "Idle" || builtin.MotionGroups[1] != "TapHead" {
-		t.Fatalf("unexpected motion groups: %v", builtin.MotionGroups)
+	if len(firstModel.MotionGroups) != 2 || firstModel.MotionGroups[0] != "Idle" || firstModel.MotionGroups[1] != "TapHead" {
+		t.Fatalf("unexpected motion groups: %v", firstModel.MotionGroups)
 	}
-	if len(builtin.LipSyncParams) != 2 || builtin.LipSyncParams[0] != "ParamA" {
-		t.Fatalf("unexpected lipSync params: %v", builtin.LipSyncParams)
+	if len(firstModel.LipSyncParams) != 2 || firstModel.LipSyncParams[0] != "ParamA" {
+		t.Fatalf("unexpected lipSync params: %v", firstModel.LipSyncParams)
 	}
 
-	// Built-in model allows updating display prefs (persisted in SQLite) but forbids renaming or deleting.
+	// All models (including muxiaokui) allow updating display prefs, name, and description.
 	disp := protocol.Live2DDisplayConfig{Scale: 1.35, OffsetX: -0.12, OffsetY: 0.08}
-	updatedBuiltin, err := mgr.UpdateModel(ctx, DefaultModelID, protocol.UpdateLive2DModelRequest{Display: &disp})
+	renamedFirst := "沐小葵·自定义名称"
+	updatedFirst, err := mgr.UpdateModel(ctx, "muxiaokui", protocol.UpdateLive2DModelRequest{
+		Name:    &renamedFirst,
+		Display: &disp,
+	})
 	if err != nil {
-		t.Fatalf("UpdateModel display on builtin: %v", err)
+		t.Fatalf("UpdateModel display+name on muxiaokui: %v", err)
 	}
-	if updatedBuiltin.Display.Scale != 1.35 || updatedBuiltin.Display.OffsetX != -0.12 {
-		t.Fatalf("display pref not persisted: %+v", updatedBuiltin.Display)
-	}
-	badName := "Hack"
-	if _, err := mgr.UpdateModel(ctx, DefaultModelID, protocol.UpdateLive2DModelRequest{Name: &badName}); !errors.Is(err, ErrBuiltinReadOnly) {
-		t.Fatalf("expected ErrBuiltinReadOnly renaming builtin, got %v", err)
-	}
-	if _, err := mgr.DeleteModel(ctx, DefaultModelID); !errors.Is(err, ErrBuiltinReadOnly) {
-		t.Fatalf("expected ErrBuiltinReadOnly deleting builtin, got %v", err)
+	if updatedFirst.Display.Scale != 1.35 || updatedFirst.Display.OffsetX != -0.12 || updatedFirst.Name != renamedFirst {
+		t.Fatalf("update not persisted: %+v", updatedFirst)
 	}
 
 	// Import a wrapped-folder Live2D zip (plus macOS junk entries) and activate it.
@@ -204,7 +213,7 @@ func TestManagerLifecycleAndSQLitePersistence(t *testing.T) {
 		t.Fatalf("ResolveActiveModelFile failed: %+v err=%v", resolved, err)
 	}
 	// Public active file route must reject non-active model ID.
-	if _, err := mgr.ResolveActiveModelFile(ctx, DefaultModelID, "muxiaokui_sit.moc3"); !errors.Is(err, ErrModelNotFound) {
+	if _, err := mgr.ResolveActiveModelFile(ctx, "muxiaokui", "muxiaokui_sit.moc3"); !errors.Is(err, ErrModelNotFound) {
 		t.Fatalf("expected ErrModelNotFound for non-active model via active route, got %v", err)
 	}
 
@@ -216,13 +225,20 @@ func TestManagerLifecycleAndSQLitePersistence(t *testing.T) {
 		t.Fatalf("expected ErrInvalidFilePath for meta file, got %v", err)
 	}
 
-	// Deleting active custom model falls back to built-in muxiaokui automatically.
+	// Deleting active model falls back to the remaining model automatically, and muxiaokui itself can also be deleted.
 	delResp, err := mgr.DeleteModel(ctx, imported.ID)
 	if err != nil {
 		t.Fatalf("DeleteModel: %v", err)
 	}
-	if delResp.ActiveModelID != DefaultModelID {
-		t.Fatalf("expected fallback to %s, got %s", DefaultModelID, delResp.ActiveModelID)
+	if delResp.ActiveModelID != "muxiaokui" {
+		t.Fatalf("expected fallback to muxiaokui, got %s", delResp.ActiveModelID)
+	}
+	delLastResp, err := mgr.DeleteModel(ctx, "muxiaokui")
+	if err != nil {
+		t.Fatalf("DeleteModel(muxiaokui): %v", err)
+	}
+	if delLastResp.ActiveModelID != "" {
+		t.Fatalf("expected empty active model ID after deleting last model, got %q", delLastResp.ActiveModelID)
 	}
 }
 
@@ -359,11 +375,10 @@ func TestManagerImportSecurityGuards(t *testing.T) {
 	})
 }
 
-func TestRepositoryBuiltinMuxiaokuiModelContract(t *testing.T) {
-	// Self-contained builtin fixture so open-source repos without bundled live2d/muxiaokui/ assets still verify
-	// the exact builtin model contract (read-only protection, active resolution, LipSync detection, cache concurrency).
+func TestRepositoryMuxiaokuiModelContract(t *testing.T) {
+	// Self-contained fixture verifying model inspection, active resolution, LipSync detection, and cache concurrency.
 	root := t.TempDir()
-	modelDir := filepath.Join(root, DefaultModelID)
+	modelDir := filepath.Join(root, "muxiaokui")
 	texDir := filepath.Join(modelDir, "muxiaokui_sit.2048")
 	if err := os.MkdirAll(texDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -373,7 +388,7 @@ func TestRepositoryBuiltinMuxiaokuiModelContract(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mustWrite(filepath.Join(modelDir, metaFileName), `{"id":"muxiaokui","name":"沐小葵（默认模型）","entryFile":"muxiaokui_sit.model3.json"}`)
+	mustWrite(filepath.Join(modelDir, metaFileName), `{"id":"muxiaokui","name":"沐小葵","entryFile":"muxiaokui_sit.model3.json"}`)
 	mustWrite(filepath.Join(modelDir, "muxiaokui_sit.moc3"), "MOC3\x00\x00\x00\x04fixture")
 	mustWrite(filepath.Join(texDir, "texture_00.png"), "\x89PNG\r\n\x1a\nfixture")
 	mustWrite(filepath.Join(modelDir, "muxiaokui_sit.model3.json"), `{
@@ -388,13 +403,13 @@ func TestRepositoryBuiltinMuxiaokuiModelContract(t *testing.T) {
 	mgr := NewManager(root, nil)
 	active, err := mgr.GetActiveModelView(context.Background())
 	if err != nil {
-		t.Fatalf("builtin live2d/muxiaokui GetActiveModelView failed: %v", err)
+		t.Fatalf("live2d/muxiaokui GetActiveModelView failed: %v", err)
 	}
-	if active.ID != DefaultModelID || !active.Builtin || active.EntryFile != "muxiaokui_sit.model3.json" {
-		t.Fatalf("unexpected builtin muxiaokui active view: %+v", active)
+	if active.ID != "muxiaokui" || active.Builtin || active.EntryFile != "muxiaokui_sit.model3.json" {
+		t.Fatalf("unexpected muxiaokui active view: %+v", active)
 	}
 	if !strings.Contains(active.Name, "沐小葵") {
-		t.Fatalf("expected builtin default name to mention 沐小葵, got %q", active.Name)
+		t.Fatalf("expected model name from live2d-meta.json to mention 沐小葵, got %q", active.Name)
 	}
 	hasMouthOpen := false
 	for _, p := range active.LipSyncParams {
@@ -404,13 +419,13 @@ func TestRepositoryBuiltinMuxiaokuiModelContract(t *testing.T) {
 		}
 	}
 	if !hasMouthOpen {
-		t.Fatalf("builtin muxiaokui missing ParamMouthOpenY in LipSyncParams: %+v", active.LipSyncParams)
+		t.Fatalf("muxiaokui missing ParamMouthOpenY in LipSyncParams: %+v", active.LipSyncParams)
 	}
-	if _, err := mgr.ResolveActiveModelFile(context.Background(), DefaultModelID, "muxiaokui_sit.moc3"); err != nil {
-		t.Fatalf("resolve builtin muxiaokui_sit.moc3 failed: %v", err)
+	if _, err := mgr.ResolveActiveModelFile(context.Background(), "muxiaokui", "muxiaokui_sit.moc3"); err != nil {
+		t.Fatalf("resolve muxiaokui_sit.moc3 failed: %v", err)
 	}
-	if _, err := mgr.ResolveActiveModelFile(context.Background(), DefaultModelID, "muxiaokui_sit.2048/texture_00.png"); err != nil {
-		t.Fatalf("resolve builtin muxiaokui texture failed: %v", err)
+	if _, err := mgr.ResolveActiveModelFile(context.Background(), "muxiaokui", "muxiaokui_sit.2048/texture_00.png"); err != nil {
+		t.Fatalf("resolve muxiaokui texture failed: %v", err)
 	}
 	if _, err := mgr.ResolveActiveModelFile(context.Background(), "local-other", "muxiaokui_sit.moc3"); !errors.Is(err, ErrModelNotFound) {
 		t.Fatalf("expected ErrModelNotFound for non-active model id, got %v", err)
@@ -427,7 +442,7 @@ func TestRepositoryBuiltinMuxiaokuiModelContract(t *testing.T) {
 			if idx%2 == 1 {
 				rel = "muxiaokui_sit.2048/texture_00.png"
 			}
-			if _, rErr := mgr.ResolveActiveModelFile(context.Background(), DefaultModelID, rel); rErr != nil {
+			if _, rErr := mgr.ResolveActiveModelFile(context.Background(), "muxiaokui", rel); rErr != nil {
 				errCh <- rErr
 			}
 		}(i)
@@ -527,12 +542,12 @@ func (s *blockingLive2DSettings) SetSetting(_ context.Context, key, value string
 func TestDeleteModelRollbackFailurePreservesBackupAndSentinel(t *testing.T) {
 	ctx := context.Background()
 	rootDir := filepath.Join(t.TempDir(), "live2d")
-	createMinimalLive2DDir(t, filepath.Join(rootDir, DefaultModelID), "default")
+	createMinimalLive2DDir(t, filepath.Join(rootDir, "muxiaokui"), "default")
 
 	targetModelDir := filepath.Join(rootDir, "local-del-fail")
 	settings := &blockingLive2DSettings{
 		data:             map[string]string{},
-		failOnFallbackTo: DefaultModelID,
+		failOnFallbackTo: "muxiaokui",
 		blockModelDir:    targetModelDir,
 	}
 	mgr := NewManager(rootDir, settings)
@@ -619,7 +634,7 @@ func TestDeleteModelRollbackFailurePreservesBackupAndSentinel(t *testing.T) {
 func TestModelLabelsCRUDValidationAndCleanup(t *testing.T) {
 	ctx := context.Background()
 	rootDir := t.TempDir()
-	createMinimalLive2DDir(t, filepath.Join(rootDir, DefaultModelID), "muxiaokui")
+	createMinimalLive2DDir(t, filepath.Join(rootDir, "muxiaokui"), "muxiaokui")
 	createMinimalLive2DDir(t, filepath.Join(rootDir, "local-alpha"), "alpha")
 
 	st, err := store.Open(filepath.Join(t.TempDir(), "labels.db"))
@@ -629,6 +644,9 @@ func TestModelLabelsCRUDValidationAndCleanup(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 
 	mgr := NewManager(rootDir, st)
+	if _, err := mgr.SetActiveModel(ctx, "muxiaokui"); err != nil {
+		t.Fatalf("SetActiveModel(muxiaokui): %v", err)
+	}
 
 	// Initial views must have non-nil empty label maps.
 	active, err := mgr.GetActiveModelView(ctx)
@@ -639,8 +657,8 @@ func TestModelLabelsCRUDValidationAndCleanup(t *testing.T) {
 		t.Fatalf("expected non-nil empty label maps on initial active view, got %+v", active.Labels)
 	}
 
-	// Builtin muxiaokui labels are editable and persisted independently.
-	builtinView, err := mgr.UpdateModelLabels(ctx, DefaultModelID, protocol.UpdateLive2DLabelsRequest{
+	// Model labels are editable and persisted independently.
+	primaryView, err := mgr.UpdateModelLabels(ctx, "muxiaokui", protocol.UpdateLive2DLabelsRequest{
 		Expressions: map[string]string{
 			"happy": "开心微笑",
 			"blank": "   ", // empty/blank value must be stripped
@@ -650,19 +668,19 @@ func TestModelLabelsCRUDValidationAndCleanup(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("UpdateModelLabels(builtin): %v", err)
+		t.Fatalf("UpdateModelLabels(muxiaokui): %v", err)
 	}
-	if got := builtinView.Labels.Expressions["happy"]; got != "开心微笑" {
-		t.Fatalf("expected builtin happy label, got %q", got)
+	if got := primaryView.Labels.Expressions["happy"]; got != "开心微笑" {
+		t.Fatalf("expected muxiaokui happy label, got %q", got)
 	}
-	if _, exists := builtinView.Labels.Expressions["blank"]; exists {
-		t.Fatalf("expected blank value entry to be stripped, got %+v", builtinView.Labels.Expressions)
+	if _, exists := primaryView.Labels.Expressions["blank"]; exists {
+		t.Fatalf("expected blank value entry to be stripped, got %+v", primaryView.Labels.Expressions)
 	}
-	if got := builtinView.Labels.MotionGroups["Idle"]; got != "待机呼吸" {
-		t.Fatalf("expected builtin Idle label, got %q", got)
+	if got := primaryView.Labels.MotionGroups["Idle"]; got != "待机呼吸" {
+		t.Fatalf("expected muxiaokui Idle label, got %q", got)
 	}
 
-	// Custom model labels are isolated from builtin model.
+	// Secondary model labels are isolated from muxiaokui.
 	alphaView, err := mgr.UpdateModelLabels(ctx, "local-alpha", protocol.UpdateLive2DLabelsRequest{
 		Expressions:  map[string]string{"happy": "阿尔法开心"},
 		MotionGroups: map[string]string{"Tap": "轻拍"},
@@ -674,7 +692,7 @@ func TestModelLabelsCRUDValidationAndCleanup(t *testing.T) {
 		t.Fatalf("unexpected alpha labels: %+v", alphaView.Labels)
 	}
 
-	// Verify ActiveLive2DResponse reflects builtin labels without cross-talk.
+	// Verify ActiveLive2DResponse reflects active model labels without cross-talk.
 	activeAfter, err := mgr.GetActiveModelView(ctx)
 	if err != nil {
 		t.Fatalf("GetActiveModelView after update: %v", err)
@@ -684,17 +702,17 @@ func TestModelLabelsCRUDValidationAndCleanup(t *testing.T) {
 	}
 
 	// Validation: empty key, >128 rune key, >64 rune value, >128 entries, unknown model.
-	if _, err := mgr.UpdateModelLabels(ctx, DefaultModelID, protocol.UpdateLive2DLabelsRequest{
+	if _, err := mgr.UpdateModelLabels(ctx, "muxiaokui", protocol.UpdateLive2DLabelsRequest{
 		Expressions: map[string]string{"   ": "无效"},
 	}); !errors.Is(err, ErrInvalidDisplayParam) {
 		t.Fatalf("expected ErrInvalidDisplayParam for empty key, got %v", err)
 	}
-	if _, err := mgr.UpdateModelLabels(ctx, DefaultModelID, protocol.UpdateLive2DLabelsRequest{
+	if _, err := mgr.UpdateModelLabels(ctx, "muxiaokui", protocol.UpdateLive2DLabelsRequest{
 		Expressions: map[string]string{strings.Repeat("k", 129): "超长键"},
 	}); !errors.Is(err, ErrInvalidDisplayParam) {
 		t.Fatalf("expected ErrInvalidDisplayParam for >128 rune key, got %v", err)
 	}
-	if _, err := mgr.UpdateModelLabels(ctx, DefaultModelID, protocol.UpdateLive2DLabelsRequest{
+	if _, err := mgr.UpdateModelLabels(ctx, "muxiaokui", protocol.UpdateLive2DLabelsRequest{
 		Expressions: map[string]string{"happy": strings.Repeat("字", 65)},
 	}); !errors.Is(err, ErrInvalidDisplayParam) {
 		t.Fatalf("expected ErrInvalidDisplayParam for >64 rune value, got %v", err)
@@ -703,7 +721,7 @@ func TestModelLabelsCRUDValidationAndCleanup(t *testing.T) {
 	for i := range 129 {
 		tooMany[fmt.Sprintf("expr_%03d", i)] = "ok"
 	}
-	if _, err := mgr.UpdateModelLabels(ctx, DefaultModelID, protocol.UpdateLive2DLabelsRequest{
+	if _, err := mgr.UpdateModelLabels(ctx, "muxiaokui", protocol.UpdateLive2DLabelsRequest{
 		Expressions: tooMany,
 	}); !errors.Is(err, ErrInvalidDisplayParam) {
 		t.Fatalf("expected ErrInvalidDisplayParam for >128 entries, got %v", err)
@@ -714,18 +732,177 @@ func TestModelLabelsCRUDValidationAndCleanup(t *testing.T) {
 		t.Fatalf("expected ErrModelNotFound for unknown model, got %v", err)
 	}
 
-	// DeleteModel must clean up local-alpha labels while preserving builtin labels.
+	// DeleteModel must clean up local-alpha labels while preserving muxiaokui labels.
 	if _, err := mgr.DeleteModel(ctx, "local-alpha"); err != nil {
 		t.Fatalf("DeleteModel(local-alpha): %v", err)
 	}
 	rawPrefs, ok, err := st.GetSetting(ctx, settingLabelsPrefsKey)
 	if err != nil || !ok {
-		t.Fatalf("expected labels prefs setting to remain for builtin: ok=%v err=%v", ok, err)
+		t.Fatalf("expected labels prefs setting to remain for muxiaokui: ok=%v err=%v", ok, err)
 	}
 	if strings.Contains(rawPrefs, "local-alpha") {
 		t.Fatalf("expected deleted model local-alpha labels to be cleaned up, got %s", rawPrefs)
 	}
-	if !strings.Contains(rawPrefs, DefaultModelID) {
-		t.Fatalf("expected builtin labels to remain after deleting local-alpha, got %s", rawPrefs)
+	if !strings.Contains(rawPrefs, "muxiaokui") {
+		t.Fatalf("expected muxiaokui labels to remain after deleting local-alpha, got %s", rawPrefs)
+	}
+}
+
+func TestFingerprintModelDirIgnoresSlotIDAndFormattingButDetectsContentChanges(t *testing.T) {
+	dirA := filepath.Join(t.TempDir(), "muxiaokui")
+	dirB := filepath.Join(t.TempDir(), "local-muxiaokui")
+	createMinimalLive2DDir(t, dirA, "char")
+	createMinimalLive2DDir(t, dirB, "char")
+
+	metaA := "{\r\n  \"id\": \"muxiaokui\",\r\n  \"name\": \"沐小葵\",\r\n  \"description\": \"测试描述\",\r\n  \"entryFile\": \"char.model3.json\"\r\n}\r\n"
+	metaB := "{\n  \"id\": \"local-muxiaokui\",\n  \"name\": \"沐小葵\",\n  \"description\": \"测试描述\",\n  \"entryFile\": \"char.model3.json\"\n}\n"
+	if err := os.WriteFile(filepath.Join(dirA, metaFileName), []byte(metaA), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirB, metaFileName), []byte(metaB), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	fpA, err := FingerprintModelDir(dirA)
+	if err != nil {
+		t.Fatalf("FingerprintModelDir A: %v", err)
+	}
+	fpB, err := FingerprintModelDir(dirB)
+	if err != nil {
+		t.Fatalf("FingerprintModelDir B: %v", err)
+	}
+	if fpA != fpB {
+		t.Fatalf("fingerprint should ignore slot id and CRLF/LF formatting: A=%s B=%s", fpA, fpB)
+	}
+
+	// Changing description must invalidate the fingerprint.
+	metaChanged := "{\n  \"id\": \"local-muxiaokui\",\n  \"name\": \"沐小葵\",\n  \"description\": \"新版描述\",\n  \"entryFile\": \"char.model3.json\"\n}\n"
+	if err := os.WriteFile(filepath.Join(dirB, metaFileName), []byte(metaChanged), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fpChanged, err := FingerprintModelDir(dirB)
+	if err != nil {
+		t.Fatalf("FingerprintModelDir changed: %v", err)
+	}
+	if fpChanged == fpA {
+		t.Fatalf("fingerprint must detect description change")
+	}
+
+	// Omitted id/entryFile and uppercase LIVE2D-META.JSON must match canonical lowercase live2d-meta.json.
+	dirC := filepath.Join(t.TempDir(), "upper-minimal")
+	createMinimalLive2DDir(t, dirC, "char")
+	if err := os.WriteFile(filepath.Join(dirC, "LIVE2D-META.JSON"), []byte(`{"name":"沐小葵","description":"测试描述"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fpC, err := FingerprintModelDir(dirC)
+	if err != nil {
+		t.Fatalf("FingerprintModelDir C: %v", err)
+	}
+	if fpC != fpA {
+		t.Fatalf("fingerprint should normalize uppercase LIVE2D-META.JSON and omitted id/entryFile: A=%s C=%s", fpA, fpC)
+	}
+
+	// Directory without live2d-meta.json must match an imported directory with inferred default metadata.
+	dirNoMeta := filepath.Join(t.TempDir(), "no-meta")
+	dirInferred := filepath.Join(t.TempDir(), "inferred-meta")
+	createMinimalLive2DDir(t, dirNoMeta, "char")
+	createMinimalLive2DDir(t, dirInferred, "char")
+	inferredMeta := `{"id":"local-char","name":"char","entryFile":"char.model3.json"}`
+	if err := os.WriteFile(filepath.Join(dirInferred, metaFileName), []byte(inferredMeta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fpNoMeta, err := FingerprintModelDir(dirNoMeta)
+	if err != nil {
+		t.Fatalf("FingerprintModelDir no-meta: %v", err)
+	}
+	fpInferred, err := FingerprintModelDir(dirInferred)
+	if err != nil {
+		t.Fatalf("FingerprintModelDir inferred: %v", err)
+	}
+	if fpNoMeta != fpInferred {
+		t.Fatalf("fingerprint of dir without live2d-meta.json should match inferred meta: noMeta=%s inferred=%s", fpNoMeta, fpInferred)
+	}
+}
+
+func TestImportPreservesExistingEffectiveActiveModel(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	rootDir := filepath.Join(tmp, "live2d")
+	createMinimalLive2DDir(t, filepath.Join(rootDir, "zebra"), "zebra")
+
+	st, err := store.Open(filepath.Join(tmp, "app.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer st.Close()
+	mgr := NewManager(rootDir, st)
+
+	// Without persisted active_live2d_id, zebra is the effective active model.
+	if got := mgr.EffectiveActiveModelID(ctx); got != "zebra" {
+		t.Fatalf("expected initial effective active zebra, got %q", got)
+	}
+
+	// Importing a lexicographically smaller model ("alpha") must NOT hijack zebra.
+	srcDir := filepath.Join(tmp, "src-alpha")
+	createMinimalLive2DDir(t, srcDir, "alpha")
+	imported, err := mgr.ImportModelFromDir(ctx, srcDir, "alpha", "Alpha", "", false)
+	if err != nil {
+		t.Fatalf("ImportModelFromDir(alpha): %v", err)
+	}
+	if imported.Active || imported.ModelURL != "" {
+		t.Fatalf("newly imported alpha must not hijack active zebra: %+v", imported)
+	}
+	if got := mgr.EffectiveActiveModelID(ctx); got != "zebra" {
+		t.Fatalf("expected zebra to stay active after importing alpha, got %q", got)
+	}
+
+	// Stale/dangling persisted active_live2d_id must also preserve effective active zebra on ImportModelZip.
+	if err := st.SetSetting(ctx, settingActiveLive2DID, "old-removed"); err != nil {
+		t.Fatalf("seed dangling active_live2d_id: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(rootDir, "alpha")); err != nil {
+		t.Fatal(err)
+	}
+	zipPath := buildTestZip(t, map[string][]byte{
+		"a.model3.json": []byte(`{"Version":3,"FileReferences":{"Moc":"a.moc3","Textures":["t.png"]}}`),
+		"a.moc3":        []byte("MOC3alpha"),
+		"t.png":         []byte("\x89PNG\r\n\x1a\nalpha"),
+	})
+	zipImported, err := mgr.ImportModelZip(ctx, zipPath, "aardvark", "Aardvark", "")
+	if err != nil {
+		t.Fatalf("ImportModelZip(aardvark): %v", err)
+	}
+	if zipImported.Active || zipImported.ModelURL != "" {
+		t.Fatalf("ImportModelZip with dangling active ID must not hijack zebra: %+v", zipImported)
+	}
+	if got := mgr.EffectiveActiveModelID(ctx); got != "zebra" {
+		t.Fatalf("expected zebra pinned after ImportModelZip with dangling ID, got %q", got)
+	}
+
+	// Uppercase LIVE2D-META.JSON + Windows backslash entryFile: ImportModelFromDir normalizes to lowercase live2d-meta.json
+	// without leaving duplicate uppercase file, and FingerprintModelDir matches the source directory.
+	upperSrc := filepath.Join(tmp, "src-upper")
+	createMinimalLive2DDir(t, upperSrc, "char")
+	if err := os.Remove(filepath.Join(upperSrc, metaFileName)); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	upperMeta := `{"id":"old-slot","name":"大写元文件","description":"跨平台一致","entryFile":"char.model3.json"}`
+	if err := os.WriteFile(filepath.Join(upperSrc, "LIVE2D-META.JSON"), []byte(upperMeta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	upperImported, err := mgr.ImportModelFromDir(ctx, upperSrc, "local-upper", "", "", false)
+	if err != nil {
+		t.Fatalf("ImportModelFromDir(upper): %v", err)
+	}
+	if upperImported.Name != "大写元文件" || upperImported.Description != "跨平台一致" {
+		t.Fatalf("expected uppercase LIVE2D-META.JSON metadata preserved, got %+v", upperImported)
+	}
+	fpSrc, err := FingerprintModelDir(upperSrc)
+	if err != nil {
+		t.Fatalf("FingerprintModelDir(upperSrc): %v", err)
+	}
+	fpDst, ok, err := mgr.ModelFingerprint(ctx, "local-upper")
+	if err != nil || !ok || fpDst != fpSrc {
+		t.Fatalf("expected identical fingerprint after uppercase meta import: src=%s dst=%s ok=%v err=%v", fpSrc, fpDst, ok, err)
 	}
 }

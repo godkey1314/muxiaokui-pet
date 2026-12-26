@@ -1,7 +1,7 @@
 import type { Live2DModelView, MinigameView } from "@muxiaokui/shared";
 import { useEffect, useRef, useState } from "react";
 import { CHECKERBOARD_BG_STYLE } from "../../components/StudioPickerModal";
-import { ZineButton, ZineStamp, ZineTicket } from "../../components/ZineUI";
+import { ZineButton, ZineTicket } from "../../components/ZineUI";
 import {
 	type MinigameCompanionEcho,
 	MinigameCompanionStage,
@@ -100,10 +100,6 @@ export function MinigamePlayStagePane({
 							<span className="truncate font-extrabold">{selectedGame.name}</span>
 							<ZineTicket
 								label={`${selectedGame.frame.orientation === "landscape" ? "横屏" : "竖屏"} ${selectedGame.frame.baseWidth}×${selectedGame.frame.baseHeight}`}
-							/>
-							<ZineStamp
-								label={selectedGame.builtin ? "内置" : "导入"}
-								tone={selectedGame.builtin ? "info" : "neutral"}
 							/>
 							<span className="text-[11px] font-bold opacity-75">
 								🏆 最高分 {selectedGame.record.bestScore} · 玩过 {selectedGame.record.playCount} 次

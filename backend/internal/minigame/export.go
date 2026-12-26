@@ -219,18 +219,15 @@ func writeGameZipEntry(zw *zip.Writer, name string, data []byte) error {
 	return nil
 }
 
-// WriteGameToZipLayer writes a private local-* minigame's directory files into an existing zip writer
-// under prefix (empty means archive root). Built-in games are read-only and rejected.
+// WriteGameToZipLayer writes a minigame's directory files into an existing zip writer
+// under prefix (empty means archive root).
 func (m *Manager) WriteGameToZipLayer(ctx context.Context, gameID string, zw *zip.Writer, prefix string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	id := strings.TrimSpace(gameID)
-	if !isValidPrivateGameID(id) {
-		if isValidGameID(id) {
-			return fmt.Errorf("%w: 内置小游戏 %q 受保护不可导出", ErrBuiltinReadOnly, id)
-		}
-		return fmt.Errorf("%w: %q", ErrInvalidGameID, gameID)
+	if err := ValidateGameID(id); err != nil {
+		return err
 	}
 	m.mu.RLock()
 	dir, err := m.resolveGameDirLocked(id)
@@ -262,7 +259,7 @@ func (m *Manager) WriteGameToZipLayer(ctx context.Context, gameID string, zw *zi
 	return nil
 }
 
-// ExportGameZip packages a private local-* minigame directory as a standalone zip (game.json at root,
+// ExportGameZip packages an installed minigame directory as a standalone zip (game.json at root,
 // excluding .overrides skins/texts and score records).
 func (m *Manager) ExportGameZip(ctx context.Context, gameID string) ([]byte, error) {
 	var buf bytes.Buffer

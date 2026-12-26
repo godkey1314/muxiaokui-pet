@@ -19,8 +19,8 @@ type minigameExportItem struct {
 	Version string
 }
 
-// validateMinigameExports checks that every requested minigame id names an existing private local-*
-// game (built-in games are read-only and never packaged) before any archive bytes are written.
+// validateMinigameExports checks that every requested minigame id names an existing valid game
+// before any archive bytes are written.
 func (s *Service) validateMinigameExports(ctx context.Context, ids []string) ([]minigameExportItem, error) {
 	hasAny := false
 	for _, rawID := range ids {
@@ -46,8 +46,8 @@ func (s *Service) validateMinigameExports(ctx context.Context, ids []string) ([]
 			continue
 		}
 		seen[id] = struct{}{}
-		if !strings.HasPrefix(id, minigame.PrivateGamePrefix) {
-			return nil, fmt.Errorf("%w: 仅私有小游戏（%s*）可随角色包导出：%q", ErrInvalidBundle, minigame.PrivateGamePrefix, id)
+		if err := minigame.ValidateGameID(id); err != nil {
+			return nil, fmt.Errorf("%w: 小游戏标识无效：%q", ErrInvalidBundle, id)
 		}
 		manifest, _, exists, err := s.minigames.DescribeLocalGame(ctx, id)
 		if err != nil {
@@ -70,8 +70,7 @@ type stagedMinigameDir struct {
 }
 
 // validateMinigamesFolder validates every minigames/<id>/ directory inside an extracted bundle:
-// only private local-* ids are allowed, the directory name must equal the game.json id, and each
-// package manifest must pass fail-closed validation.
+// each id must pass minigame.ValidateGameID, match game.json id, and pass manifest/file validation.
 func validateMinigamesFolder(minigamesRoot string) ([]stagedMinigameDir, error) {
 	entries, err := os.ReadDir(minigamesRoot)
 	if err != nil {
@@ -86,8 +85,8 @@ func validateMinigamesFolder(minigamesRoot string) ([]stagedMinigameDir, error) 
 		if !ent.IsDir() {
 			return nil, fmt.Errorf("%w: minigames/ 目录下只允许小游戏子目录，发现非法文件 %q", ErrInvalidBundle, name)
 		}
-		if !strings.HasPrefix(name, minigame.PrivateGamePrefix) {
-			return nil, fmt.Errorf("%w: minigames/%s 不是私有小游戏目录（须以 %s 开头）", ErrInvalidBundle, name, minigame.PrivateGamePrefix)
+		if err := minigame.ValidateGameID(name); err != nil {
+			return nil, fmt.Errorf("%w: minigames/%s 小游戏目录标识无效", ErrInvalidBundle, name)
 		}
 		dir := filepath.Join(minigamesRoot, name)
 		manifest, fp, iErr := minigame.InspectGameDir(dir)

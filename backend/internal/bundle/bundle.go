@@ -76,9 +76,8 @@ type ImportOptions struct {
 	OverrideName        string
 	OverrideDescription string
 	OverwriteExisting   bool
-	AllowBuiltinTarget  bool
 	Activate            bool
-	PreserveBuiltinFlag bool
+	AutoActivateEmpty   bool
 }
 
 type personaPayload struct {

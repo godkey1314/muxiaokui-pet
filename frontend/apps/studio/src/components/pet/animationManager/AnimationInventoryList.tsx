@@ -254,31 +254,30 @@ export function AnimationInventoryList({
 									>
 										{isPlaying ? "停止 ■" : "舞台试播 ▶"}
 									</ZineButton>
-									{!item.builtin &&
-										(isConfirming ? (
-											<>
-												<ZineButton
-													variant="danger"
-													size="sm"
-													disabled={anyBusy}
-													onClick={() => onConfirmDelete(item)}
-												>
-													{deletingId === item.id ? "删除中..." : "确认删除"}
-												</ZineButton>
-												<ZineButton variant="default" size="sm" onClick={onCancelDelete}>
-													取消
-												</ZineButton>
-											</>
-										) : (
+									{isConfirming ? (
+										<>
 											<ZineButton
 												variant="danger"
 												size="sm"
 												disabled={anyBusy}
-												onClick={() => onRequestDelete(item.id)}
+												onClick={() => onConfirmDelete(item)}
 											>
-												删除
+												{deletingId === item.id ? "删除中..." : "确认删除"}
 											</ZineButton>
-										))}
+											<ZineButton variant="default" size="sm" onClick={onCancelDelete}>
+												取消
+											</ZineButton>
+										</>
+									) : (
+										<ZineButton
+											variant="danger"
+											size="sm"
+											disabled={anyBusy}
+											onClick={() => onRequestDelete(item.id)}
+										>
+											删除
+										</ZineButton>
+									)}
 								</div>
 							</div>
 						);

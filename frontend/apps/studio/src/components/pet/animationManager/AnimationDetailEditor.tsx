@@ -63,7 +63,7 @@ export function AnimationDetailEditor({
 					<div className="text-[11px]" style={{ color: "var(--zine-paper-fg-2)" }}>
 						{selected.kind === "live2d_performance"
 							? "可配置表情、单次或循环身体动作、舞台动效与绑定贴纸，点击「舞台试播」即时预览"
-							: "点左侧「舞台试播」后再拖滑块可实时看效果；内置与自定义演出均可替换图片帧或透明 WebM 播片"}
+							: "点左侧「舞台试播」后再拖滑块可实时看效果；支持替换图片帧或透明 WebM 播片"}
 					</div>
 				</div>
 				<div className="flex shrink-0 items-center gap-1.5">

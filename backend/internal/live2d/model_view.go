@@ -18,12 +18,9 @@ import (
 
 func (m *Manager) resolveEffectiveActiveIDLocked(ctx context.Context) string {
 	preferred := m.ActiveModelID(ctx)
-	if _, err := m.resolveValidModelDirLocked(preferred); err == nil {
-		return preferred
-	}
-	if !strings.EqualFold(preferred, DefaultModelID) {
-		if _, err := m.resolveValidModelDirLocked(DefaultModelID); err == nil {
-			return DefaultModelID
+	if preferred != "" {
+		if _, err := m.resolveValidModelDirLocked(preferred); err == nil {
+			return preferred
 		}
 	}
 	entries, err := os.ReadDir(m.rootDir)
@@ -128,9 +125,6 @@ func (m *Manager) scanModelsLocked(activeID string, prefs map[string]protocol.Li
 		items = append(items, view)
 	}
 	sort.Slice(items, func(i, j int) bool {
-		if items[i].Builtin != items[j].Builtin {
-			return items[i].Builtin
-		}
 		return items[i].ID < items[j].ID
 	})
 	return items
@@ -159,7 +153,7 @@ func (m *Manager) loadModelViewLocked(id, activeID string, prefs map[string]prot
 		ID:              id,
 		Name:            meta.Name,
 		Description:     meta.Description,
-		Builtin:         strings.EqualFold(id, DefaultModelID),
+		Builtin:         false,
 		Active:          isActive,
 		EntryFile:       inspected.entryRel,
 		ModelURL:        publicURL,
@@ -177,17 +171,37 @@ func (m *Manager) loadModelViewLocked(id, activeID string, prefs map[string]prot
 	}, nil
 }
 
+func findModelMetaPath(modelDir string) string {
+	canonical := filepath.Join(modelDir, metaFileName)
+	if info, err := os.Lstat(canonical); err == nil && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+		return canonical
+	}
+	entries, err := os.ReadDir(modelDir)
+	if err != nil {
+		return ""
+	}
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.EqualFold(ent.Name(), metaFileName) {
+			continue
+		}
+		cand := filepath.Join(modelDir, ent.Name())
+		if info, sErr := os.Lstat(cand); sErr == nil && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+			return cand
+		}
+	}
+	return ""
+}
+
 func readModelMeta(modelDir, id, entryRel string) modelMeta {
 	fallback := modelMeta{
 		ID:        id,
 		Name:      defaultModelDisplayName(id, entryRel),
 		EntryFile: entryRel,
 	}
-	if strings.EqualFold(id, DefaultModelID) {
-		fallback.Name = "沐小葵 · 少主坐姿（默认形象）"
-		fallback.Description = "《影之刃零》沐小葵 Q 版少主坐姿 Live2D 模型，作为项目唯一内置默认桌宠形象，同时作为自定义模型制作参考模板。"
+	metaPath := findModelMetaPath(modelDir)
+	if metaPath == "" {
+		return fallback
 	}
-	metaPath := filepath.Join(modelDir, metaFileName)
 	info, err := os.Lstat(metaPath)
 	if err != nil || info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Size() > maxMetaJSONBytes {
 		return fallback

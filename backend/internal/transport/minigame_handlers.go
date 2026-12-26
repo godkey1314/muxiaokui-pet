@@ -114,6 +114,12 @@ func (h *minigameHandlers) handleStudioImportMinigame(w http.ResponseWriter, r *
 				return
 			}
 			overrideID = strings.TrimSpace(string(raw))
+			if overrideID != "" {
+				if err := minigame.ValidateGameID(overrideID); err != nil {
+					writeCodedError(w, h.logger, errcode.InvalidMinigameID, "自定义小游戏标识格式无效")
+					return
+				}
+			}
 		case "overwrite":
 			parsed, parseErr := parseStrictMultipartBool(part)
 			if parseErr != nil {
@@ -386,8 +392,6 @@ func (h *minigameHandlers) writeMinigameError(w http.ResponseWriter, reqID strin
 		writeCodedError(w, h.logger, errcode.InvalidMinigameOverride, publicPackErrorDetail(err, minigame.ErrInvalidOverride, "替换图片格式或内容无效"))
 	case errors.Is(err, minigame.ErrOverrideTooLarge):
 		writeCodedError(w, h.logger, errcode.MinigameOverrideTooLarge, publicPackErrorDetail(err, minigame.ErrOverrideTooLarge, "替换图片超出体积上限"))
-	case errors.Is(err, minigame.ErrBuiltinReadOnly):
-		writeCodedError(w, h.logger, errcode.BuiltinMinigameReadOnly, publicPackErrorDetail(err, minigame.ErrBuiltinReadOnly, "内置小游戏受保护不可删除"))
 	case errors.Is(err, minigame.ErrGameNotFound):
 		writeCodedError(w, h.logger, errcode.MinigameNotFound, publicPackErrorDetail(err, minigame.ErrGameNotFound, "小游戏不存在"))
 	case errors.Is(err, minigame.ErrSlotNotFound):

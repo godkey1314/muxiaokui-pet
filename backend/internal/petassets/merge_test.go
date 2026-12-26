@@ -212,7 +212,7 @@ func TestMergeCharacterAssetsFromDirIncremental(t *testing.T) {
 		Items:     []string{"item_keep"},
 		Rules:     []string{"rule_new"},
 		StateVars: []string{"var_new"},
-	}, false)
+	})
 	if err != nil {
 		t.Fatalf("MergeCharacterAssetsFromDir #1: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestMergeCharacterAssetsFromDirIncremental(t *testing.T) {
 		Animations: []string{"anim_new"},
 		Rules:      []string{"rule_keep"},
 		StateVars:  []string{"mood_pts"},
-	}, false)
+	})
 	if err != nil {
 		t.Fatalf("MergeCharacterAssetsFromDir #2: %v", err)
 	}

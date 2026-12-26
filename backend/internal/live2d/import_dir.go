@@ -15,21 +15,18 @@ import (
 )
 
 // ImportModelFromDir validates and installs a pre-extracted Live2D model directory.
-// When allowBuiltinTarget is true (used solely for cold-start factory seed), targetID may equal DefaultModelID.
-// When overwriteExisting is true and targetID already exists, the existing custom model directory is atomically replaced.
+// When overwriteExisting is true and targetID already exists, the existing model directory is atomically replaced.
 func (m *Manager) ImportModelFromDir(
 	ctx context.Context,
 	srcDir, requestedID, displayName, description string,
-	overwriteExisting, allowBuiltinTarget bool,
+	overwriteExisting bool,
 ) (protocol.Live2DModelView, error) {
 	if err := ctx.Err(); err != nil {
 		return protocol.Live2DModelView{}, err
 	}
 	reqID := strings.TrimSpace(requestedID)
 	if reqID != "" {
-		if allowBuiltinTarget && strings.EqualFold(reqID, DefaultModelID) {
-			reqID = DefaultModelID
-		} else if err := m.ValidateWritableModelID(reqID); err != nil {
+		if err := m.ValidateModelID(reqID); err != nil {
 			return protocol.Live2DModelView{}, err
 		}
 	}
@@ -85,7 +82,10 @@ func (m *Manager) ImportModelFromDir(
 		if !ok || isIgnoredArchiveEntry(normRel) {
 			return nil
 		}
-		if !isAllowedLive2DImportFile(normRel) && !strings.EqualFold(normRel, metaFileName) {
+		if strings.EqualFold(normRel, metaFileName) {
+			return nil
+		}
+		if !isAllowedLive2DImportFile(normRel) {
 			return fmt.Errorf("%w: 不允许的模型文件 %q", ErrInvalidArchive, normRel)
 		}
 		realP, evalErr := filepath.EvalSymlinks(p)
@@ -124,7 +124,7 @@ func (m *Manager) ImportModelFromDir(
 	if err != nil {
 		return protocol.Live2DModelView{}, fmt.Errorf("%w: %v", ErrInvalidArchive, err)
 	}
-	existingMeta := readModelMeta(modelStageDir, reqID, inspected.entryRel)
+	existingMeta := readModelMeta(srcDir, reqID, inspected.entryRel)
 	inferredName := strings.TrimSpace(displayName)
 	if inferredName == "" {
 		inferredName = strings.TrimSpace(existingMeta.Name)
@@ -142,6 +142,8 @@ func (m *Manager) ImportModelFromDir(
 	if err := os.MkdirAll(m.rootDir, 0o755); err != nil {
 		return protocol.Live2DModelView{}, fmt.Errorf("ensure live2d root dir: %w", err)
 	}
+	prevPersisted := m.ActiveModelID(ctx)
+	prevEffective := m.resolveEffectiveActiveIDLocked(ctx)
 
 	var targetID string
 	if reqID != "" {
@@ -206,6 +208,9 @@ func (m *Manager) ImportModelFromDir(
 		return protocol.Live2DModelView{}, fmt.Errorf("commit imported live2d model: %w", err)
 	}
 	m.inspectCache.Invalidate(targetID)
+	if prevEffective != "" && !strings.EqualFold(prevEffective, targetID) && !strings.EqualFold(prevPersisted, prevEffective) {
+		_ = m.prefs.TrySetActiveModelID(ctx, prevEffective)
+	}
 
 	prefs := m.prefs.ReadDisplayPrefs(ctx)
 	activeID := m.resolveEffectiveActiveIDLocked(ctx)
@@ -230,7 +235,7 @@ func (m *Manager) resolveImportTargetIDLocked(requestedID, name, entryRel string
 	if slug == "" {
 		slug = "model"
 	}
-	base := PrivateModelPrefix + slug
+	base := privateModelPrefix + slug
 	if len(base) > 54 {
 		base = strings.TrimRight(base[:54], "-_")
 	}
@@ -243,7 +248,7 @@ func (m *Manager) resolveImportTargetIDLocked(requestedID, name, entryRel string
 			return cand, nil
 		}
 	}
-	return fmt.Sprintf("%s-%d", PrivateModelPrefix+"model", time.Now().Unix()%100000), nil
+	return fmt.Sprintf("%s-%d", privateModelPrefix+"model", time.Now().Unix()%100000), nil
 }
 
 func copyFileStreaming(srcPath, dstPath string) error {

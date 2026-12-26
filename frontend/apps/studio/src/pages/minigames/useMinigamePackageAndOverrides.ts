@@ -79,7 +79,7 @@ export function useMinigamePackageAndOverrides({
 	}
 
 	async function handleDeleteGame(game: MinigameView) {
-		if (game.builtin || workspace.getBusyGameId() !== null) return;
+		if (workspace.getBusyGameId() !== null) return;
 		const ok = await confirm({
 			title: "永久删除小游戏",
 			message: `确定永久删除小游戏「${game.name}」及其自定义换肤素材吗？`,
@@ -113,7 +113,7 @@ export function useMinigamePackageAndOverrides({
 	}
 
 	async function handleExportGame(game: MinigameView) {
-		if (game.builtin || exportingGameRef.current) return;
+		if (exportingGameRef.current) return;
 		const targetModelId = workspace.getSelectedModelId();
 		exportingGameRef.current = true;
 		setExportingGameId(game.id);

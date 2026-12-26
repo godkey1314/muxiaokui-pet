@@ -179,7 +179,6 @@ export function PackCatalogGrid({
 									</button>
 									<div className="flex flex-wrap justify-end gap-1">
 										{pack.active && <ZineStamp label="当前使用" tone="success" />}
-										<ZineStamp label="我的角色包" tone="neutral" />
 									</div>
 								</div>
 

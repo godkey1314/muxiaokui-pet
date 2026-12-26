@@ -128,7 +128,7 @@ func (h *packHandlers) handleStudioUploadPackMedia(w http.ResponseWriter, r *htt
 	id := r.PathValue("id")
 	slot := r.PathValue("slot")
 
-	if err := h.packs.ValidateWritablePackID(id); err != nil {
+	if err := h.packs.ValidatePackID(id); err != nil {
 		writePackError(w, h.logger, reqID, err)
 		return
 	}
@@ -314,7 +314,7 @@ func (h *packHandlers) handleStudioImportPack(w http.ResponseWriter, r *http.Req
 	reqID := requestIDFromContext(r.Context())
 	requestedID := strings.TrimSpace(r.URL.Query().Get("id"))
 	if requestedID != "" {
-		if err := h.packs.ValidateWritablePackID(requestedID); err != nil {
+		if err := h.packs.ValidatePackID(requestedID); err != nil {
 			writePackError(w, h.logger, reqID, err)
 			return
 		}

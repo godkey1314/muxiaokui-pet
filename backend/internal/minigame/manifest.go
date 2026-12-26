@@ -13,7 +13,6 @@ import (
 
 const (
 	ProtocolVersionV1 = 1
-	PrivateGamePrefix = "local-"
 	ManifestFileName  = "game.json"
 	SDKScriptRoute    = "/minigames/sdk/pet-game-sdk.js"
 	SDKFileName       = "pet-game-sdk.js"

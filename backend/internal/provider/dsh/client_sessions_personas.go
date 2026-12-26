@@ -3,7 +3,6 @@ package dsh
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -269,64 +268,4 @@ func (c *Client) UpsertPersona(ctx context.Context, name, content string, activa
 	}
 	_, err = c.UpdateSettings(ctx, "soul-md", patch, nil)
 	return err
-}
-
-// savePersona writes Mu Xiaokui's persona card into DSH native `soul-md` namespace
-// while keeping `memory.disabledCards: ["沐小葵"]` so fish-memory remains the sole episodic memory writer.
-func (c *Client) savePersona(ctx context.Context, content string) error {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" {
-		return errors.New("persona content must not be empty")
-	}
-	patch := map[string]any{
-		"active": protocol.DSHDefaultPersonaName,
-		"cards": map[string]any{
-			protocol.DSHDefaultPersonaName: trimmed,
-		},
-		"memory": map[string]any{
-			"disabledCards": []string{protocol.DSHDefaultPersonaName},
-		},
-	}
-	_, err := c.UpdateSettings(ctx, "soul-md", patch, nil)
-	return err
-}
-
-// EnsureDefaultPersona seeds Mu Xiaokui's persona card if `soul-md` has no saved card yet,
-// or upgrades an unmodified prior built-in default card without overwriting user customizations
-// or hijacking a custom non-default active persona card.
-func (c *Client) EnsureDefaultPersona(ctx context.Context) error {
-	desc, err := c.DescribeSettings(ctx)
-	if err != nil {
-		return err
-	}
-	for _, ns := range desc.Namespaces {
-		if ns.Ns != "soul-md" {
-			continue
-		}
-		var val map[string]any
-		if len(ns.Value) > 0 {
-			if uErr := json.Unmarshal(ns.Value, &val); uErr != nil {
-				return fmt.Errorf("parse soul-md settings: %w", uErr)
-			}
-		}
-		if val != nil {
-			cards, _ := val["cards"].(map[string]any)
-			if active, ok := val["active"].(string); ok {
-				activeName := strings.TrimSpace(active)
-				if activeName != "" && activeName != protocol.DSHDefaultPersonaName {
-					if activeContent, ok := cards[activeName].(string); ok && strings.TrimSpace(activeContent) != "" {
-						return nil
-					}
-				}
-			}
-			if existing, ok := cards[protocol.DSHDefaultPersonaName].(string); ok {
-				trimmed := strings.TrimSpace(existing)
-				if trimmed != "" && !isLegacyDefaultPersona(trimmed) {
-					return nil
-				}
-			}
-		}
-		return c.savePersona(ctx, DefaultMuXiaokuiPersonaMD)
-	}
-	return nil
 }

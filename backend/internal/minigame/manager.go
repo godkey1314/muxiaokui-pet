@@ -29,7 +29,6 @@ var (
 	ErrInvalidGameID     = errors.New("invalid minigame id")
 	ErrGameNotFound      = errors.New("minigame not found")
 	ErrGameAlreadyExists = errors.New("minigame already exists")
-	ErrBuiltinReadOnly   = errors.New("built-in minigame is read-only")
 	ErrInvalidManifest   = errors.New("invalid minigame manifest")
 	ErrInvalidArchive    = errors.New("invalid or unsafe minigame zip archive")
 	ErrArchiveTooLarge   = errors.New("minigame archive exceeds size limit")
@@ -68,14 +67,13 @@ type ResolvedFile struct {
 type loadedGame struct {
 	id         string
 	dir        string
-	builtin    bool
 	manifest   protocol.MinigameManifest
 	fileCount  int
 	totalBytes int64
 	versionTag string
 }
 
-// Manager manages the orthogonal minigames/ directory (built-in read-only, user local-* imports,
+// Manager manages the orthogonal minigames/ directory (uniformly managed game imports,
 // .overrides/<game_id>/ L2 skins/texts) and SQLite app_settings bindings/records.
 type Manager struct {
 	rootDir      string
@@ -244,14 +242,20 @@ func (m *Manager) UpdateGame(ctx context.Context, gameID, modelID string, req pr
 	return m.buildGameViewWithStateLocked(ctx, g, enabled, scopeModelID, bindingsMap[g.id], recordsMap[g.id])
 }
 
-// DeleteGame removes a user-imported local-* minigame and its override folder. Built-in games are read-only.
+// ValidateGameID checks that id is a safe, valid minigame directory identifier.
+func ValidateGameID(id string) error {
+	clean := strings.TrimSpace(id)
+	if !isValidGameID(clean) {
+		return fmt.Errorf("%w: 小游戏标识须以小写字母或数字开头，仅支持小写字母、数字、短横线与下划线（1~64 字符）", ErrInvalidGameID)
+	}
+	return nil
+}
+
+// DeleteGame removes an installed minigame and its override folder.
 func (m *Manager) DeleteGame(ctx context.Context, gameID string) (protocol.MinigameDeleteResponse, error) {
 	id := strings.TrimSpace(gameID)
-	if !isValidGameID(id) {
-		return protocol.MinigameDeleteResponse{}, fmt.Errorf("%w: 非法的小游戏标识", ErrInvalidGameID)
-	}
-	if !strings.HasPrefix(id, PrivateGamePrefix) {
-		return protocol.MinigameDeleteResponse{}, fmt.Errorf("%w: 内置小游戏受保护不可删除，如需隐藏可关闭启用开关", ErrBuiltinReadOnly)
+	if err := ValidateGameID(id); err != nil {
+		return protocol.MinigameDeleteResponse{}, err
 	}
 
 	m.mu.Lock()

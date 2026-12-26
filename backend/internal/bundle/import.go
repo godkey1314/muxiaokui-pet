@@ -41,9 +41,10 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 		if s.packs == nil {
 			return protocol.BundleImportResult{}, fmt.Errorf("%w: 语音包服务未初始化", ErrInvalidBundle)
 		}
+		packWasEmpty := opts.AutoActivateEmpty && s.packs.ActivePackID(ctx) == ""
 		requestedPackID := strings.TrimSpace(opts.RequestedPackID)
 		if requestedPackID == "" && opts.OverwriteExisting {
-			if cand := readPlanRootPackManifestID(plan); strings.HasPrefix(cand, pack.PrivatePackPrefix) {
+			if cand := readPlanRootPackManifestID(plan); s.packs.ValidatePackID(cand) == nil {
 				requestedPackID = cand
 			}
 		}
@@ -51,7 +52,7 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 		if err != nil {
 			return protocol.BundleImportResult{}, err
 		}
-		if opts.Activate {
+		if opts.Activate || packWasEmpty {
 			if activeView, aErr := s.packs.SetActivePack(ctx, view.ID); aErr == nil {
 				view = activeView
 			}
@@ -68,11 +69,12 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 		if s.live2d == nil {
 			return protocol.BundleImportResult{}, fmt.Errorf("%w: Live2D 模型服务未初始化", ErrInvalidBundle)
 		}
+		live2dWasEmpty := opts.AutoActivateEmpty && s.live2d.EffectiveActiveModelID(ctx) == ""
 		view, err := s.live2d.ImportModelZip(ctx, zipPath, opts.RequestedLive2DID, opts.OverrideName, opts.OverrideDescription)
 		if err != nil {
 			return protocol.BundleImportResult{}, err
 		}
-		if opts.Activate {
+		if opts.Activate || live2dWasEmpty {
 			if activeView, aErr := s.live2d.SetActiveModel(ctx, view.ID); aErr == nil {
 				view = activeView
 			}
@@ -172,6 +174,40 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 		stagedMinigames = mgList
 	}
 
+	// Pre-validate Live2D and voice-pack target IDs and service readiness before mutating any disk state.
+	var (
+		resolvedLive2D resolvedLive2DTarget
+		live2dModelSrc string
+		resolvedPack   resolvedPackTarget
+		vpDir          string
+	)
+	if hasLive2DFolder {
+		if s.live2d == nil {
+			return protocol.BundleImportResult{}, fmt.Errorf("%w: Live2D 模型服务未初始化", ErrInvalidBundle)
+		}
+		live2dModelSrc = resolveBundleLive2DModelSrc(stageDir)
+		resolvedLive2D = s.resolveIncomingLive2DTarget(ctx, opts.RequestedLive2DID, &manifest, live2dModelSrc)
+		if resolvedLive2D.TargetID != "" {
+			if err := s.live2d.ValidateModelID(resolvedLive2D.TargetID); err != nil {
+				return protocol.BundleImportResult{}, err
+			}
+		}
+	}
+	if hasVoicePackFolder {
+		if s.packs == nil {
+			return protocol.BundleImportResult{}, fmt.Errorf("%w: 语音包服务未初始化", ErrInvalidBundle)
+		}
+		if reqPack := strings.TrimSpace(opts.RequestedPackID); reqPack != "" {
+			if err := s.packs.ValidatePackID(reqPack); err != nil {
+				return protocol.BundleImportResult{}, err
+			}
+		}
+		vpDir = filepath.Join(stageDir, protocol.BundleFolderVoicePack)
+		resolvedPack = s.resolveIncomingPackTarget(opts.RequestedPackID, &manifest, vpDir)
+	}
+
+	emptyDomains := s.snapshotEmptyDomains(ctx, opts)
+
 	result := protocol.BundleImportResult{
 		DetectedFormat: "bundle",
 		Includes:       []string{},
@@ -185,30 +221,11 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 	}
 
 	if hasLive2DFolder {
-		if s.live2d == nil {
-			return protocol.BundleImportResult{}, fmt.Errorf("%w: Live2D 模型服务未初始化", ErrInvalidBundle)
-		}
 		live2dRoot := filepath.Join(stageDir, protocol.BundleFolderLive2D)
-		modelSrc := filepath.Join(live2dRoot, "model")
-		if info, sErr := os.Stat(modelSrc); sErr != nil || !info.IsDir() {
-			modelSrc = live2dRoot
-		}
+		modelSrc := live2dModelSrc
 
-		reqModelID := strings.TrimSpace(opts.RequestedLive2DID)
-		if reqModelID == "" && manifest.Live2D != nil {
-			cand := strings.TrimSpace(manifest.Live2D.ID)
-			if opts.AllowBuiltinTarget && strings.EqualFold(cand, live2d.DefaultModelID) {
-				reqModelID = live2d.DefaultModelID
-			} else if strings.HasPrefix(cand, live2d.PrivateModelPrefix) {
-				reqModelID = cand
-			}
-		}
-		existedBefore := false
-		if reqModelID != "" {
-			if _, gErr := s.live2d.GetModelView(ctx, reqModelID); gErr == nil {
-				existedBefore = true
-			}
-		}
+		reqModelID := resolvedLive2D.TargetID
+		existedBefore := resolvedLive2D.Exists
 		name := strings.TrimSpace(opts.OverrideName)
 		if name == "" && manifest.Live2D != nil {
 			name = strings.TrimSpace(manifest.Live2D.Name)
@@ -225,7 +242,6 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 			name,
 			desc,
 			opts.OverwriteExisting,
-			opts.AllowBuiltinTarget,
 		)
 		if err != nil {
 			if errors.Is(err, live2d.ErrModelAlreadyExists) && reqModelID != "" && !opts.OverwriteExisting {
@@ -237,14 +253,13 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 					name,
 					desc,
 					false,
-					false,
 				)
 			}
 			if err != nil {
 				return protocol.BundleImportResult{}, err
 			}
 		}
-		if !existedBefore && !importedModel.Builtin {
+		if !existedBefore || !strings.EqualFold(importedModel.ID, reqModelID) {
 			createdLive2DID = importedModel.ID
 		}
 
@@ -258,7 +273,7 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 				rollbackImported()
 				return protocol.BundleImportResult{}, pErr
 			}
-			if err := charPetMgr.ImportCharacterAssetsFromDir(ctx, petAssetsSrc, opts.PreserveBuiltinFlag); err != nil {
+			if err := charPetMgr.ImportCharacterAssetsFromDir(ctx, petAssetsSrc); err != nil {
 				rollbackImported()
 				return protocol.BundleImportResult{}, fmt.Errorf("导入角色专属物品/演出/规则失败: %w", err)
 			}
@@ -280,35 +295,17 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 	}
 
 	if hasVoicePackFolder {
-		if s.packs == nil {
-			rollbackImported()
-			return protocol.BundleImportResult{}, fmt.Errorf("%w: 语音包服务未初始化", ErrInvalidBundle)
-		}
-		vpDir := filepath.Join(stageDir, protocol.BundleFolderVoicePack)
 		repackPath := filepath.Join(stageDir, "voice-pack-repack.zip")
 		if err := zipDirectoryToFile(ctx, vpDir, repackPath); err != nil {
 			rollbackImported()
 			return protocol.BundleImportResult{}, fmt.Errorf("repack voice-pack: %w", err)
 		}
 		reqPackID := strings.TrimSpace(opts.RequestedPackID)
-		if reqPackID == "" && opts.OverwriteExisting {
-			cand := ""
-			if manifest.VoicePack != nil {
-				cand = strings.TrimSpace(manifest.VoicePack.ID)
-			}
-			if cand == "" {
-				cand = readPackManifestMeta(vpDir).ID
-			}
-			if strings.HasPrefix(cand, pack.PrivatePackPrefix) {
-				reqPackID = cand
-			}
+		if reqPackID == "" && resolvedPack.TargetID != "" && s.packs.ValidatePackID(resolvedPack.TargetID) == nil {
+			reqPackID = resolvedPack.TargetID
 		}
 		packExisted := false
 		if reqPackID != "" {
-			if err := s.packs.ValidateWritablePackID(reqPackID); err != nil {
-				rollbackImported()
-				return protocol.BundleImportResult{}, err
-			}
 			if _, statErr := os.Lstat(filepath.Join(s.packs.PacksDir(), reqPackID)); statErr == nil {
 				packExisted = true
 			}
@@ -361,7 +358,7 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 		if s.personas == nil {
 			result.Warnings = append(result.Warnings, "当前未启用 DSH 角色卡服务，已跳过角色卡导入")
 		} else {
-			staged, err := s.personas.ApplyOrStagePersona(ctx, validatedPersona.Name, validatedPersona.Content, opts.Activate)
+			staged, err := s.personas.ApplyOrStagePersona(ctx, validatedPersona.Name, validatedPersona.Content, opts.Activate || emptyDomains.persona)
 			if err != nil {
 				rollbackImported()
 				return protocol.BundleImportResult{}, err
@@ -388,18 +385,7 @@ func (s *Service) ImportBundle(ctx context.Context, zipPath string, opts ImportO
 	}
 
 	// Activate imported modules only after every module in the bundle succeeded.
-	if opts.Activate {
-		if result.Live2D != nil && s.live2d != nil {
-			if activeView, aErr := s.live2d.SetActiveModel(ctx, result.Live2D.ID); aErr == nil {
-				result.Live2D = &activeView
-			}
-		}
-		if result.VoicePack != nil && s.packs != nil {
-			if activePack, aErr := s.packs.SetActivePack(ctx, result.VoicePack.ID); aErr == nil {
-				result.VoicePack = &activePack
-			}
-		}
-	}
+	s.applyDomainActivation(ctx, opts, emptyDomains, &result)
 
 	return result, nil
 }

@@ -198,6 +198,7 @@ func (h *bundleHandlers) handleStudioImportBundle(w http.ResponseWriter, r *http
 	var (
 		zipPath           string
 		opts              bundle.ImportOptions
+		hasActivate       bool
 		mode              string
 		selectionRaw      string
 		hasSelection      bool
@@ -287,6 +288,7 @@ func (h *bundleHandlers) handleStudioImportBundle(w http.ResponseWriter, r *http
 				return
 			}
 			opts.Activate = parsed
+			hasActivate = true
 		case "mode":
 			raw, _ := io.ReadAll(io.LimitReader(part, 32))
 			_ = part.Close()
@@ -314,6 +316,9 @@ func (h *bundleHandlers) handleStudioImportBundle(w http.ResponseWriter, r *http
 	if zipPath == "" {
 		writeCodedError(w, h.logger, errcode.MissingFile, "请选择要导入的 .zip 压缩包")
 		return
+	}
+	if !hasActivate {
+		opts.AutoActivateEmpty = true
 	}
 
 	opCtx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
@@ -402,7 +407,7 @@ func (h *bundleHandlers) writeBundleError(w http.ResponseWriter, reqID string, e
 		writeCodedErrorWithStatus(w, h.logger, http.StatusConflict, errcode.DSHNotInstalled, publicPackErrorDetail(err, bundle.ErrPluginConfigNotFound, publicPackErrorDetail(err, bundle.ErrDSHNotInstalled, "尚未安装或启动 DSH 运行环境")))
 	case errors.Is(err, bundle.ErrPersonaNotFound):
 		writeCodedError(w, h.logger, errcode.PersonaNotFound, publicPackErrorDetail(err, bundle.ErrPersonaNotFound, "未找到指定的 DSH 角色卡"))
-	case errors.Is(err, live2d.ErrInvalidModelID), errors.Is(err, live2d.ErrInvalidArchive), errors.Is(err, live2d.ErrModelNotFound), errors.Is(err, live2d.ErrModelAlreadyExists), errors.Is(err, live2d.ErrBuiltinReadOnly), errors.Is(err, live2d.ErrArchiveTooLarge):
+	case errors.Is(err, live2d.ErrInvalidModelID), errors.Is(err, live2d.ErrInvalidArchive), errors.Is(err, live2d.ErrModelNotFound), errors.Is(err, live2d.ErrModelAlreadyExists), errors.Is(err, live2d.ErrArchiveTooLarge):
 		writeLive2DError(w, h.logger, reqID, err)
 	case errors.Is(err, pack.ErrInvalidPackID), errors.Is(err, pack.ErrPackNotFound), errors.Is(err, pack.ErrPackAlreadyExists), errors.Is(err, pack.ErrUnsafeArchive), errors.Is(err, pack.ErrMediaTooLarge), errors.Is(err, pack.ErrInvalidMedia), errors.Is(err, pack.ErrInvalidVoicePack), errors.Is(err, pack.ErrPackBusy):
 		writePackError(w, h.logger, reqID, err)

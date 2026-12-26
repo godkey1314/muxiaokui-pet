@@ -149,7 +149,7 @@ export function VoicePackWorkshopPanel({
 		[resolvedGrouping, draftSlots],
 	);
 
-	const effectiveReadonly = sync.isReadonly || sync.loading || !sync.isPackAligned;
+	const effectiveReadonly = sync.loading || !sync.isPackAligned;
 
 	const mutations = useVoicePackDraftMutations({
 		isReadonly: effectiveReadonly,
@@ -260,7 +260,6 @@ export function VoicePackWorkshopPanel({
 			<div className="zine-clean-paper shrink-0 space-y-2 p-2.5">
 				<VoicePackTopBar
 					pack={{
-						voicePack: sync.voicePack,
 						draftSlots,
 						stats,
 					}}
@@ -269,7 +268,6 @@ export function VoicePackWorkshopPanel({
 						loading: sync.loading,
 						isPackAligned: sync.isPackAligned,
 						saving: sync.saving,
-						isReadonly: sync.isReadonly,
 						isDirty: sync.isDirty,
 						anyWriteBusy: sync.anyWriteBusy,
 						canSynthesize,

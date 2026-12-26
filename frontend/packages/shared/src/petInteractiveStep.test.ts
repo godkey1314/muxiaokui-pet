@@ -335,8 +335,8 @@ function testPureHelpersAndFpsClamping(): void {
 	);
 	assertEqual(
 		extractPetItemFrameRelPath("/api/pet/items/toy_kite/v2/001.png?modelId=muxiaokui"),
-		"items/toy_kite/001.png",
-		"explicit default modelId maps to root items",
+		"characters/muxiaokui/items/toy_kite/001.png",
+		"muxiaokui modelId maps uniformly to characters/muxiaokui/items",
 	);
 	assertEqual(
 		extractPetItemFrameRelPath("/api/pet/items/../secret/v1/a.png"),

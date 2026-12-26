@@ -1464,17 +1464,17 @@ func TestLive2DHTTPFlowAndReleaseIsolation(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 
 	live2dDir := filepath.Join(root, "live2d")
-	builtinDir := filepath.Join(live2dDir, live2d.DefaultModelID)
-	if err := os.MkdirAll(filepath.Join(builtinDir, "muxiaokui_sit.2048"), 0o755); err != nil {
+	primaryDir := filepath.Join(live2dDir, "muxiaokui")
+	if err := os.MkdirAll(filepath.Join(primaryDir, "muxiaokui_sit.2048"), 0o755); err != nil {
 		t.Fatalf("mkdir muxiaokui: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(builtinDir, "muxiaokui_sit.model3.json"), []byte(`{"Version":3,"FileReferences":{"Moc":"muxiaokui_sit.moc3","Textures":["muxiaokui_sit.2048/texture_00.png"]},"Groups":[{"Target":"Parameter","Name":"LipSync","Ids":["ParamMouthOpenY"]}]}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(primaryDir, "muxiaokui_sit.model3.json"), []byte(`{"Version":3,"FileReferences":{"Moc":"muxiaokui_sit.moc3","Textures":["muxiaokui_sit.2048/texture_00.png"]},"Groups":[{"Target":"Parameter","Name":"LipSync","Ids":["ParamMouthOpenY"]}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(builtinDir, "muxiaokui_sit.moc3"), []byte("MOC3DATA"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(primaryDir, "muxiaokui_sit.moc3"), []byte("MOC3DATA"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(builtinDir, "muxiaokui_sit.2048", "texture_00.png"), []byte("\x89PNG\r\n\x1a\nmuxiaokui"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(primaryDir, "muxiaokui_sit.2048", "texture_00.png"), []byte("\x89PNG\r\n\x1a\nmuxiaokui"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1534,7 +1534,7 @@ func TestLive2DHTTPFlowAndReleaseIsolation(t *testing.T) {
 	if err := json.NewDecoder(activeRec.Body).Decode(&activeResp); err != nil {
 		t.Fatalf("decode active live2d: %v", err)
 	}
-	if activeResp.ID != live2d.DefaultModelID || len(activeResp.LipSyncParams) != 1 || activeResp.LipSyncParams[0] != "ParamMouthOpenY" {
+	if activeResp.ID != "muxiaokui" || len(activeResp.LipSyncParams) != 1 || activeResp.LipSyncParams[0] != "ParamMouthOpenY" {
 		t.Fatalf("unexpected active live2d resp: %+v", activeResp)
 	}
 	activeBase := "/api/live2d/active/" + activeResp.ID + "/" + activeResp.VersionTag + "/files/"
@@ -1577,7 +1577,7 @@ func TestLive2DHTTPFlowAndReleaseIsolation(t *testing.T) {
 	if err := json.NewDecoder(listRec.Body).Decode(&listResp); err != nil {
 		t.Fatalf("decode studio live2d list: %v", err)
 	}
-	if len(listResp.Items) != 1 || listResp.Items[0].ID != live2d.DefaultModelID {
+	if len(listResp.Items) != 1 || listResp.Items[0].ID != "muxiaokui" {
 		t.Fatalf("unexpected initial studio live2d list: %+v", listResp)
 	}
 
@@ -1636,19 +1636,20 @@ func TestLive2DHTTPFlowAndReleaseIsolation(t *testing.T) {
 		t.Fatalf("expected 200 activating live2d model, got %d: %s", actRec.Code, actRec.Body.String())
 	}
 
-	delBuiltinRec := httptest.NewRecorder()
-	studioMux.ServeHTTP(delBuiltinRec, loopbackReq(http.MethodDelete, "/api/studio/live2d/muxiaokui", nil))
-	if delBuiltinRec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 deleting built-in muxiaokui, got %d", delBuiltinRec.Code)
+	// Updating metadata on muxiaokui succeeds uniformly.
+	renameMuxRec := httptest.NewRecorder()
+	studioMux.ServeHTTP(renameMuxRec, loopbackReq(http.MethodPut, "/api/studio/live2d/muxiaokui", strings.NewReader(`{"name":"沐小葵重命名"}`)))
+	if renameMuxRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 renaming muxiaokui, got %d: %s", renameMuxRec.Code, renameMuxRec.Body.String())
 	}
 
 	delCustomRec := httptest.NewRecorder()
 	studioMux.ServeHTTP(delCustomRec, loopbackReq(http.MethodDelete, "/api/studio/live2d/"+imported.ID, nil))
 	if delCustomRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 deleting custom live2d model, got %d: %s", delCustomRec.Code, delCustomRec.Body.String())
+		t.Fatalf("expected 200 deleting live2d model, got %d: %s", delCustomRec.Code, delCustomRec.Body.String())
 	}
 
-	// After deleting the active custom model, GET /api/live2d/active must fall back cleanly to built-in muxiaokui.
+	// After deleting the active model, GET /api/live2d/active falls back cleanly to remaining muxiaokui.
 	fallbackRec := httptest.NewRecorder()
 	releaseMux.ServeHTTP(fallbackRec, loopbackReq(http.MethodGet, "/api/live2d/active", nil))
 	if fallbackRec.Code != http.StatusOK {
@@ -1658,8 +1659,22 @@ func TestLive2DHTTPFlowAndReleaseIsolation(t *testing.T) {
 	if err := json.NewDecoder(fallbackRec.Body).Decode(&fallbackResp); err != nil {
 		t.Fatalf("decode fallback active live2d: %v", err)
 	}
-	if fallbackResp.ID != live2d.DefaultModelID {
-		t.Fatalf("expected active fallback to %q, got %q", live2d.DefaultModelID, fallbackResp.ID)
+	if fallbackResp.ID != "muxiaokui" {
+		t.Fatalf("expected active fallback to muxiaokui, got %q", fallbackResp.ID)
+	}
+
+	// Deleting muxiaokui itself succeeds uniformly and leaves the library empty.
+	delMuxRec := httptest.NewRecorder()
+	studioMux.ServeHTTP(delMuxRec, loopbackReq(http.MethodDelete, "/api/studio/live2d/muxiaokui", nil))
+	if delMuxRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting muxiaokui, got %d: %s", delMuxRec.Code, delMuxRec.Body.String())
+	}
+	var delMuxResp protocol.Live2DDeleteResponse
+	if err := json.NewDecoder(delMuxRec.Body).Decode(&delMuxResp); err != nil {
+		t.Fatalf("decode delete muxiaokui resp: %v", err)
+	}
+	if delMuxResp.ActiveModelID != "" {
+		t.Fatalf("expected empty activeModelId after deleting last model, got %q", delMuxResp.ActiveModelID)
 	}
 }
 
@@ -2099,19 +2114,33 @@ func TestStudioPacksHTTPFlowAndReleaseIsolation(t *testing.T) {
 		t.Fatalf("expected 400 importing non-zip file, got %d", badImpRec.Code)
 	}
 
-	for _, demoName := range []string{"demo", "Demo", "DEMO"} {
-		delDemoRec := httptest.NewRecorder()
-		studioMux.ServeHTTP(delDemoRec, loopbackReq(http.MethodDelete, "/api/studio/packs/"+demoName, nil))
-		if delDemoRec.Code != http.StatusBadRequest || !strings.Contains(delDemoRec.Body.String(), `"INVALID_PACK_ID"`) {
-			t.Fatalf("expected 400 INVALID_PACK_ID deleting legacy %q, got %d: %s", demoName, delDemoRec.Code, delDemoRec.Body.String())
+	missingDelRec := httptest.NewRecorder()
+	studioMux.ServeHTTP(missingDelRec, loopbackReq(http.MethodDelete, "/api/studio/packs/demo", nil))
+	if missingDelRec.Code != http.StatusNotFound || !strings.Contains(missingDelRec.Body.String(), `"PACK_NOT_FOUND"`) {
+		t.Fatalf("expected 404 PACK_NOT_FOUND deleting missing demo, got %d: %s", missingDelRec.Code, missingDelRec.Body.String())
+	}
+	missingUpBody, missingUpCT := makeMultipartFileBody(t, "file", "bg.png", pngBuf.Bytes(), nil)
+	missingUpReq := loopbackReq(http.MethodPost, "/api/studio/packs/demo/media/backdrop", missingUpBody)
+	missingUpReq.Header.Set("Content-Type", missingUpCT)
+	missingUpRec := httptest.NewRecorder()
+	studioMux.ServeHTTP(missingUpRec, missingUpReq)
+	if missingUpRec.Code != http.StatusNotFound || !strings.Contains(missingUpRec.Body.String(), `"PACK_NOT_FOUND"`) {
+		t.Fatalf("expected 404 PACK_NOT_FOUND uploading media to missing demo, got %d: %s", missingUpRec.Code, missingUpRec.Body.String())
+	}
+
+	for _, badID := range []string{"Demo", "DEMO", "con", "-bad"} {
+		delBadRec := httptest.NewRecorder()
+		studioMux.ServeHTTP(delBadRec, loopbackReq(http.MethodDelete, "/api/studio/packs/"+badID, nil))
+		if delBadRec.Code != http.StatusBadRequest || !strings.Contains(delBadRec.Body.String(), `"INVALID_PACK_ID"`) {
+			t.Fatalf("expected 400 INVALID_PACK_ID deleting invalid %q, got %d: %s", badID, delBadRec.Code, delBadRec.Body.String())
 		}
-		upDemoBody, upDemoCT := makeMultipartFileBody(t, "file", "bg.png", pngBuf.Bytes(), nil)
-		upDemoReq := loopbackReq(http.MethodPost, "/api/studio/packs/"+demoName+"/media/backdrop", upDemoBody)
-		upDemoReq.Header.Set("Content-Type", upDemoCT)
-		upDemoRec := httptest.NewRecorder()
-		studioMux.ServeHTTP(upDemoRec, upDemoReq)
-		if upDemoRec.Code != http.StatusBadRequest || !strings.Contains(upDemoRec.Body.String(), `"INVALID_PACK_ID"`) {
-			t.Fatalf("expected 400 INVALID_PACK_ID uploading media to legacy %q, got %d: %s", demoName, upDemoRec.Code, upDemoRec.Body.String())
+		upBadBody, upBadCT := makeMultipartFileBody(t, "file", "bg.png", pngBuf.Bytes(), nil)
+		upBadReq := loopbackReq(http.MethodPost, "/api/studio/packs/"+badID+"/media/backdrop", upBadBody)
+		upBadReq.Header.Set("Content-Type", upBadCT)
+		upBadRec := httptest.NewRecorder()
+		studioMux.ServeHTTP(upBadRec, upBadReq)
+		if upBadRec.Code != http.StatusBadRequest || !strings.Contains(upBadRec.Body.String(), `"INVALID_PACK_ID"`) {
+			t.Fatalf("expected 400 INVALID_PACK_ID uploading media to invalid %q, got %d: %s", badID, upBadRec.Code, upBadRec.Body.String())
 		}
 	}
 }
@@ -2766,20 +2795,20 @@ func TestStudioImportBundleStrictBoolParams(t *testing.T) {
 func TestStudioUpdateLive2DLabelsHTTPAndSSE(t *testing.T) {
 	root := t.TempDir()
 	live2dRoot := filepath.Join(root, "live2d")
-	builtinDir := filepath.Join(live2dRoot, live2d.DefaultModelID)
-	if err := os.MkdirAll(builtinDir, 0o755); err != nil {
+	primaryDir := filepath.Join(live2dRoot, "muxiaokui")
+	if err := os.MkdirAll(primaryDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(builtinDir, "hero.moc3"), []byte("MOC3test"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(primaryDir, "hero.moc3"), []byte("MOC3test"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(builtinDir, "hero.model3.json"), []byte(`{"Version":3,"FileReferences":{"Moc":"hero.moc3","Textures":["texture_00.png"],"Expressions":[{"Name":"happy","File":"happy.exp3.json"}]}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(primaryDir, "hero.model3.json"), []byte(`{"Version":3,"FileReferences":{"Moc":"hero.moc3","Textures":["texture_00.png"],"Expressions":[{"Name":"happy","File":"happy.exp3.json"}]}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(builtinDir, "texture_00.png"), []byte("\x89PNG\r\n\x1a\nhero"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(primaryDir, "texture_00.png"), []byte("\x89PNG\r\n\x1a\nhero"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(builtinDir, "happy.exp3.json"), []byte(`{"Type":"Live2D Expression","Parameters":[]}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(primaryDir, "happy.exp3.json"), []byte(`{"Type":"Live2D Expression","Parameters":[]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -2807,6 +2836,9 @@ func TestStudioUpdateLive2DLabelsHTTPAndSSE(t *testing.T) {
 	}
 
 	l2dMgr := live2d.NewManager(live2dRoot, st)
+	if _, err := l2dMgr.SetActiveModel(context.Background(), "muxiaokui"); err != nil {
+		t.Fatalf("SetActiveModel(muxiaokui): %v", err)
+	}
 	petSync := NewPetSyncHub()
 	eventsCh, unsubscribe := petSync.Subscribe()
 	defer unsubscribe()
@@ -2836,8 +2868,8 @@ func TestStudioUpdateLive2DLabelsHTTPAndSSE(t *testing.T) {
 	}
 	select {
 	case ev := <-eventsCh:
-		if ev.Type != "live2d_updated" || ev.ModelID != live2d.DefaultModelID {
-			t.Fatalf("expected SSE live2d_updated for %s, got %+v", live2d.DefaultModelID, ev)
+		if ev.Type != "live2d_updated" || ev.ModelID != "muxiaokui" {
+			t.Fatalf("expected SSE live2d_updated for muxiaokui, got %+v", ev)
 		}
 	default:
 		t.Fatalf("expected SSE live2d_updated event when updating active model labels")

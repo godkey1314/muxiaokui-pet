@@ -99,7 +99,6 @@ export function useVoicePackAudioAndSync({
 		);
 	}, [voicePack, isPackAligned, draftState.serialized]);
 
-	const isReadonly = voicePack?.readonly ?? true;
 	const anyWriteBusy =
 		saving || synthBusyId !== null || uploadingLineId !== null || deletingAudioId !== null;
 	const anyWriteBusyRef = useRef(anyWriteBusy);
@@ -194,7 +193,7 @@ export function useVoicePackAudioAndSync({
 		};
 	}, [selectedPackId, loadVoicePack, stopAudition]);
 
-	function canRunAlignedAction(reqPackId: string, requireWritable: boolean): boolean {
+	function canRunAlignedAction(reqPackId: string): boolean {
 		return Boolean(
 			reqPackId &&
 				reqPackId === selectedPackId &&
@@ -202,7 +201,6 @@ export function useVoicePackAudioAndSync({
 				!loading &&
 				!loadingRef.current &&
 				isPackAligned &&
-				(!requireWritable || !isReadonly) &&
 				writeAbortRef.current === null &&
 				!anyWriteBusy,
 		);
@@ -217,8 +215,7 @@ export function useVoicePackAudioAndSync({
 			reqPackId !== selectedPackId ||
 			loading ||
 			loadingRef.current ||
-			!isPackAligned ||
-			isReadonly
+			!isPackAligned
 		) {
 			return null;
 		}
@@ -256,7 +253,7 @@ export function useVoicePackAudioAndSync({
 
 	async function handleSaveAll() {
 		const reqPackId = selectedPackId;
-		if (!canRunAlignedAction(reqPackId, true)) return;
+		if (!canRunAlignedAction(reqPackId)) return;
 		const ctrl = beginWriteAbort();
 		try {
 			const updated = await persistDraft(reqPackId, ctrl.signal);
@@ -278,7 +275,7 @@ export function useVoicePackAudioAndSync({
 		formatResult: (res: SynthesizeVoicePackResponse) => { ok: boolean; text: string },
 	) {
 		const reqPackId = selectedPackId;
-		if (!canSynthesize || !canRunAlignedAction(reqPackId, true)) return;
+		if (!canSynthesize || !canRunAlignedAction(reqPackId)) return;
 		const ctrl = beginWriteAbort();
 		try {
 			if (isDirty) {
@@ -332,7 +329,7 @@ export function useVoicePackAudioAndSync({
 
 	function handleTriggerUploadAudio(lineId: string) {
 		const reqPackId = selectedPackId;
-		if (!canRunAlignedAction(reqPackId, true)) return;
+		if (!canRunAlignedAction(reqPackId)) return;
 		pendingUploadLineRef.current = lineId;
 		audioInputRef.current?.click();
 	}
@@ -341,7 +338,7 @@ export function useVoicePackAudioAndSync({
 		const lineId = pendingUploadLineRef.current;
 		pendingUploadLineRef.current = null;
 		const reqPackId = selectedPackId;
-		if (!lineId || !canRunAlignedAction(reqPackId, true)) return;
+		if (!lineId || !canRunAlignedAction(reqPackId)) return;
 		const ctrl = beginWriteAbort();
 		setUploadingLineId(lineId);
 		try {
@@ -375,7 +372,7 @@ export function useVoicePackAudioAndSync({
 
 	async function handleDeleteAudio(lineId: string) {
 		const reqPackId = selectedPackId;
-		if (!canRunAlignedAction(reqPackId, true)) return;
+		if (!canRunAlignedAction(reqPackId)) return;
 		const ctrl = beginWriteAbort();
 		setDeletingAudioId(lineId);
 		try {
@@ -405,7 +402,7 @@ export function useVoicePackAudioAndSync({
 
 	function handleDiscardChanges() {
 		const reqPackId = selectedPackId;
-		if (!voicePack || !canRunAlignedAction(reqPackId, false)) return;
+		if (!voicePack || !canRunAlignedAction(reqPackId)) return;
 		stopAudition();
 		const restoredGroups = toDraftGroups(voicePack);
 		const restoredSlots = toDraftSlots(voicePack);
@@ -456,7 +453,6 @@ export function useVoicePackAudioAndSync({
 		voicePack,
 		isPackAligned,
 		isDirty,
-		isReadonly,
 		loading,
 		saving,
 		synthBusyId,

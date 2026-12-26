@@ -27,14 +27,15 @@ import (
 )
 
 type stubPersonaStore struct {
-	mu           sync.Mutex
-	dshInstalled bool
-	dshReady     bool
-	active       string
-	cards        []protocol.DSHPersonaCardView
-	applied      map[string]string
-	staged       map[string]string
-	applyErr     error
+	mu             sync.Mutex
+	dshInstalled   bool
+	dshReady       bool
+	active         string
+	cards          []protocol.DSHPersonaCardView
+	applied        map[string]string
+	staged         map[string]string
+	stagedActivate map[string]bool
+	applyErr       error
 }
 
 func (s *stubPersonaStore) ListPersonas(_ context.Context) protocol.DSHPersonaListResponse {
@@ -62,6 +63,9 @@ func (s *stubPersonaStore) ApplyOrStagePersona(_ context.Context, name, content 
 	if s.staged == nil {
 		s.staged = make(map[string]string)
 	}
+	if s.stagedActivate == nil {
+		s.stagedActivate = make(map[string]bool)
+	}
 	if s.dshInstalled && s.dshReady {
 		s.applied[name] = content
 		if activate {
@@ -70,6 +74,7 @@ func (s *stubPersonaStore) ApplyOrStagePersona(_ context.Context, name, content 
 		return false, nil
 	}
 	s.staged[name] = content
+	s.stagedActivate[name] = activate
 	return true, nil
 }
 
@@ -349,7 +354,7 @@ func TestExportAndImportThreeFolderBundleEndToEnd(t *testing.T) {
 
 	// 2. Import into a fresh receiver WITHOUT DSH installed -> Live2D+assets+rules & voice pack imported, persona staged!
 	dst := newTestBundleEnv(t, false, false)
-	seedMinimalLive2DModel(t, filepath.Join(dst.root, "live2d"), live2d.DefaultModelID, "默认沐小葵")
+	seedMinimalLive2DModel(t, filepath.Join(dst.root, "live2d"), "muxiaokui", "默认沐小葵")
 	seedMinimalPack(t, filepath.Join(dst.root, "packs"), "local-default", "默认包")
 
 	res, err := dst.svc.ImportBundle(ctx, zipPath, ImportOptions{})
@@ -417,7 +422,7 @@ func TestExportAndImportThreeFolderBundleEndToEnd(t *testing.T) {
 		demoCfg.Bindings[1].EventKey != "catch_goldfish" || demoCfg.Bindings[1].Custom == nil || demoCfg.Bindings[1].Custom.BubbleText != "钓到大金鱼！" || demoCfg.Bindings[1].Custom.PerformanceID != "perf_cheer" {
 		t.Fatalf("unexpected restored minigame bindings: %+v", demoCfg)
 	}
-	if _, defaultHasBindings, _ := dst.minigames.ExportCharacterBindingsJSON(ctx, live2d.DefaultModelID); defaultHasBindings {
+	if _, defaultHasBindings, _ := dst.minigames.ExportCharacterBindingsJSON(ctx, "muxiaokui"); defaultHasBindings {
 		t.Fatalf("default muxiaokui minigame bindings must remain isolated and empty")
 	}
 	if dst.personas.staged["沐小葵"] == "" {
@@ -474,8 +479,8 @@ func TestSingleModuleExportRejectsMissingDSHAndImportsStandaloneVoicePack(t *tes
 func TestFactorySeedAppliesOnceOnEmptyDBAndProtectsExistingDB(t *testing.T) {
 	ctx := context.Background()
 	creator := newTestBundleEnv(t, false, false)
-	seedMinimalLive2DModel(t, filepath.Join(creator.root, "live2d"), live2d.DefaultModelID, "沐小葵")
-	if err := creator.live2d.SetDisplayPref(ctx, live2d.DefaultModelID, protocol.Live2DDisplayConfig{Scale: 0.35, OffsetX: 0, OffsetY: 0}); err != nil {
+	seedMinimalLive2DModel(t, filepath.Join(creator.root, "live2d"), "muxiaokui", "沐小葵")
+	if err := creator.live2d.SetDisplayPref(ctx, "muxiaokui", protocol.Live2DDisplayConfig{Scale: 0.35, OffsetX: 0, OffsetY: 0}); err != nil {
 		t.Fatal(err)
 	}
 	seedMinimalPack(t, filepath.Join(creator.root, "packs"), "local-muxiaokui", "沐小葵音色")
@@ -483,8 +488,12 @@ func TestFactorySeedAppliesOnceOnEmptyDBAndProtectsExistingDB(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	creator.personas.cards = []protocol.DSHPersonaCardView{
+		{Name: "沐小葵", Content: "# 默认沐小葵人设", Active: true},
+	}
+
 	seedZip := filepath.Join(t.TempDir(), "defaults", "default-bundle.zip")
-	mf, err := creator.svc.ExportFactorySeed(ctx, seedZip, "沐小葵", "# 默认沐小葵人设")
+	mf, err := creator.svc.ExportFactorySeed(ctx, seedZip)
 	if err != nil {
 		t.Fatalf("ExportFactorySeed: %v", err)
 	}
@@ -499,7 +508,7 @@ func TestFactorySeedAppliesOnceOnEmptyDBAndProtectsExistingDB(t *testing.T) {
 		t.Fatalf("expected fresh empty DB to apply factory seed, applied=%v err=%v", applied, err)
 	}
 	view, err := fresh.live2d.GetActiveModelView(ctx)
-	if err != nil || view.ID != live2d.DefaultModelID || view.Display.Scale != 0.35 {
+	if err != nil || view.ID != "muxiaokui" || view.Display.Scale != 0.35 {
 		t.Fatalf("expected fresh DB active live2d muxiaokui@0.35, got view=%+v err=%v", view, err)
 	}
 	if gotPack := fresh.packs.ActivePackID(ctx); gotPack != "local-muxiaokui" {
@@ -523,6 +532,15 @@ func TestFactorySeedAppliesOnceOnEmptyDBAndProtectsExistingDB(t *testing.T) {
 	}
 	if gotPack, _, _ := existing.store.GetSetting(ctx, "active_pack_id"); gotPack != "local-dev-custom" {
 		t.Fatalf("existing DB active_pack_id was overwritten: %q", gotPack)
+	}
+
+	// 4. DB with only per-character scoped rules (no active_live2d_id/active_pack_id) must ALSO skip factory seed.
+	scopedOnly := newTestBundleEnv(t, false, false)
+	if err := scopedOnly.store.SetSetting(ctx, "pet_interaction_rules_json:custom-char", `{"rules":[]}`); err != nil {
+		t.Fatal(err)
+	}
+	if applied4, err := scopedOnly.svc.EnsureFactorySeedApplied(ctx, seedZip); err != nil || applied4 {
+		t.Fatalf("expected scoped-rules-only DB to skip factory seed, applied=%v err=%v", applied4, err)
 	}
 }
 
@@ -937,7 +955,7 @@ func TestImportBundleRollsBackNewVoicePackWhenPersonaFails(t *testing.T) {
 
 	// 1. 三目录包在 dsh-persona 阶段失败：本次新建的 Live2D 与新建 voice-pack 都必须回滚清理。
 	dst := newTestBundleEnv(t, true, true)
-	seedMinimalLive2DModel(t, filepath.Join(dst.root, "live2d"), live2d.DefaultModelID, "默认沐小葵")
+	seedMinimalLive2DModel(t, filepath.Join(dst.root, "live2d"), "muxiaokui", "默认沐小葵")
 	seedMinimalPack(t, filepath.Join(dst.root, "packs"), "local-default", "默认包")
 	dst.personas.applyErr = errors.New("persona apply failed")
 	if _, err := dst.svc.ImportBundle(ctx, fullZip, ImportOptions{}); err == nil || !strings.Contains(err.Error(), "persona apply failed") {

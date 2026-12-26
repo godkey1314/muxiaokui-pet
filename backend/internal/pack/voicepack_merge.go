@@ -22,7 +22,7 @@ func (l *Loader) MergeVoicePackFromDir(ctx context.Context, packID, packRootDir 
 		return summary, err
 	}
 	id := strings.TrimSpace(packID)
-	if err := l.ValidateWritablePackID(id); err != nil {
+	if err := l.ValidatePackID(id); err != nil {
 		return summary, err
 	}
 	src, err := parseSourceVoicePack(packRootDir)

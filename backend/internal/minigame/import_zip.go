@@ -24,9 +24,9 @@ type zipEntry struct {
 
 var minigameStaleStagingPrefixes = []string{"import-", "backup-"}
 
-// ImportZip validates, unpacks, and installs a user minigame package into minigames/local-<slug>/.
-// When overwrite is true and targetID is an existing user-imported local-* game, the package directory
-// is atomically replaced after full staging validation while preserving .overrides/<id>/ and matching bindings.
+// ImportZip validates, unpacks, and installs a minigame package into minigames/<game_id>/.
+// When overwrite is true and targetID already exists, the package directory is atomically
+// replaced after full staging validation while preserving .overrides/<id>/ and matching bindings.
 func (m *Manager) ImportZip(ctx context.Context, readerAt io.ReaderAt, size int64, overrideID, modelID string, overwrite bool) (protocol.ImportMinigameResponse, error) {
 	if size <= 0 {
 		return protocol.ImportMinigameResponse{}, fmt.Errorf("%w: 上传的压缩包为空", ErrInvalidArchive)
@@ -224,21 +224,18 @@ func (m *Manager) ImportZip(ctx context.Context, readerAt io.ReaderAt, size int6
 		return protocol.ImportMinigameResponse{}, valErr
 	}
 
-	// Determine private target game ID (all user imports live strictly under local-*).
+	// Determine target game ID: fail closed on invalid explicit overrideID; only normalize manifest.ID when omitted.
 	rawOverrideID := strings.TrimSpace(overrideID)
 	targetID := rawOverrideID
 	if targetID != "" {
-		if !strings.HasPrefix(targetID, PrivateGamePrefix) {
-			targetID = PrivateGamePrefix + slugifyGameID(targetID)
-		}
-		if !isValidPrivateGameID(targetID) {
-			return protocol.ImportMinigameResponse{}, fmt.Errorf("%w: 自定义小游戏 ID 仅支持小写字母、数字、短横线与下划线", ErrInvalidGameID)
+		if err := ValidateGameID(targetID); err != nil {
+			return protocol.ImportMinigameResponse{}, err
 		}
 	} else {
-		if isValidPrivateGameID(manifest.ID) {
+		if isValidGameID(manifest.ID) {
 			targetID = manifest.ID
 		} else {
-			targetID = PrivateGamePrefix + slugifyGameID(manifest.ID)
+			targetID = slugifyGameID(manifest.ID)
 		}
 	}
 
@@ -255,12 +252,6 @@ func (m *Manager) ImportZip(ctx context.Context, readerAt io.ReaderAt, size int6
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	if rawOverrideID != "" && !strings.HasPrefix(rawOverrideID, PrivateGamePrefix) && isValidGameID(rawOverrideID) {
-		if builtinInfo, bStatErr := os.Lstat(filepath.Join(m.rootDir, rawOverrideID)); bStatErr == nil && builtinInfo.IsDir() {
-			return protocol.ImportMinigameResponse{}, fmt.Errorf("%w: 内置小游戏 %q 受保护不可覆盖", ErrBuiltinReadOnly, rawOverrideID)
-		}
-	}
 
 	targetDir := filepath.Join(m.rootDir, targetID)
 	existingInfo, statErr := os.Lstat(targetDir)

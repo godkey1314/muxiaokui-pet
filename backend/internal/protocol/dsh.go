@@ -16,7 +16,6 @@ const (
 
 	DSHCompanionProfileName = "companion"
 	DSHCompanionPresetName  = "companion"
-	DSHDefaultPersonaName   = "沐小葵"
 	DSHLocalProviderID      = "local-llm"
 	DSHLocalAPIKeyEnv       = "LOCAL_LLM_API_KEY"
 )

@@ -91,23 +91,13 @@ export function AnimationPickerModal({
 			].filter((tab) => tab.count > 0);
 			return [{ id: "all", label: "全部", count: animations.length }, ...kindTabs];
 		}
-		return [
-			{ id: "all", label: "全部", count: animations.length },
-			{ id: "builtin", label: "内置", count: animations.filter((a) => a.builtin).length },
-			{ id: "custom", label: "自定义", count: animations.filter((a) => !a.builtin).length },
-		];
+		return [{ id: "all", label: "全部", count: animations.length }];
 	}, [animations, hasMultipleKinds]);
 
 	const filtered = useMemo(() => {
 		const q = searchQuery.trim().toLowerCase();
 		return animations.filter((a) => {
-			const inGrp =
-				activeGroupId === "all" ||
-				(hasMultipleKinds
-					? a.kind === activeGroupId
-					: activeGroupId === "builtin"
-						? a.builtin
-						: !a.builtin);
+			const inGrp = activeGroupId === "all" || (hasMultipleKinds && a.kind === activeGroupId);
 			return (
 				inGrp &&
 				(!q ||
@@ -207,7 +197,6 @@ export function AnimationPickerModal({
 											? "透明 WebM"
 											: `${anim.frameCount} 帧 · ${anim.fps} FPS`}
 								</span>
-								{!anim.builtin && <span>· 自定义</span>}
 							</div>
 						</div>
 					</div>

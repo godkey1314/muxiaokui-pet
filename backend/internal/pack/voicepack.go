@@ -133,7 +133,7 @@ func (l *Loader) SaveVoicePackScripts(ctx context.Context, packID string, req pr
 		return protocol.VoicePackView{}, err
 	}
 	id := strings.TrimSpace(packID)
-	if err := l.ValidateWritablePackID(id); err != nil {
+	if err := l.ValidatePackID(id); err != nil {
 		return protocol.VoicePackView{}, err
 	}
 	if len(req.Slots) > maxVoicePackSlots {
@@ -377,7 +377,7 @@ func (l *Loader) buildVoicePackViewFromScriptsLocked(packID, packDir string, scr
 	}
 	return protocol.VoicePackView{
 		PackID:     packID,
-		ReadOnly:   l.ValidateWritablePackID(packID) != nil,
+		ReadOnly:   false,
 		VersionTag: vTag,
 		Groups:     groups,
 		Slots:      slots,

@@ -57,7 +57,7 @@ export function usePetRuleRuntime(
 
 	const activeCharacterId = activeLive2D?.id ?? "";
 	const petLocalStateKey =
-		activeCharacterId === "" || activeCharacterId === "muxiaokui"
+		activeCharacterId === ""
 			? "companion.petLocalState.v1"
 			: `companion.petLocalState.v1:${activeCharacterId}`;
 

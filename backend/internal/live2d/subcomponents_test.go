@@ -322,15 +322,15 @@ func TestPrefsStoreRoundtripAndReadOnlyGuards(t *testing.T) {
 
 	backend := openTestSQLiteStore(t)
 	store := newPrefsStore(backend)
-	if got := store.ActiveModelID(ctx); got != DefaultModelID {
-		t.Fatalf("expected default active ID %q, got %q", DefaultModelID, got)
+	if got := store.ActiveModelID(ctx); got != "" {
+		t.Fatalf("expected empty active ID when unset, got %q", got)
 	}
-	// Invalid persisted ID falls back to DefaultModelID.
+	// Invalid persisted ID returns empty string.
 	if err := backend.SetSetting(ctx, settingActiveLive2DID, "../escape"); err != nil {
 		t.Fatalf("seed invalid active ID: %v", err)
 	}
-	if got := store.ActiveModelID(ctx); got != DefaultModelID {
-		t.Fatalf("invalid active ID must fall back to default, got %q", got)
+	if got := store.ActiveModelID(ctx); got != "" {
+		t.Fatalf("invalid active ID must return empty string, got %q", got)
 	}
 	if err := store.SetActiveModelID(ctx, "local-ok"); err != nil {
 		t.Fatalf("SetActiveModelID failed: %v", err)

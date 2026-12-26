@@ -93,7 +93,7 @@ func (h *voicePackHandlers) handleStudioUploadVoicePackLineAudio(w http.Response
 	id := r.PathValue("id")
 	lineID := r.PathValue("lineId")
 
-	if err := h.packs.ValidateWritablePackID(id); err != nil {
+	if err := h.packs.ValidatePackID(id); err != nil {
 		h.writeVoicePackError(w, reqID, err)
 		return
 	}
@@ -187,7 +187,7 @@ func (h *voicePackHandlers) handleStudioGetVoicePackAudio(w http.ResponseWriter,
 func (h *voicePackHandlers) handleStudioSynthesizeVoicePack(w http.ResponseWriter, r *http.Request) {
 	reqID := requestIDFromContext(r.Context())
 	id := r.PathValue("id")
-	if err := h.packs.ValidateWritablePackID(id); err != nil {
+	if err := h.packs.ValidatePackID(id); err != nil {
 		h.writeVoicePackError(w, reqID, err)
 		return
 	}

@@ -20,12 +20,11 @@ func (m *Manager) MergeCharacterAssetsFromDir(
 	ctx context.Context,
 	srcDir string,
 	sel protocol.BundleSelection,
-	preserveBuiltinFlag bool,
 ) (protocol.BundleAppliedSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return protocol.BundleAppliedSummary{}, err
 	}
-	plan, err := planImportedCharacterAssets(srcDir, preserveBuiltinFlag)
+	plan, err := planImportedCharacterAssets(srcDir)
 	if err != nil {
 		return protocol.BundleAppliedSummary{}, err
 	}

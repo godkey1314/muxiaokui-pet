@@ -125,7 +125,7 @@ export interface Live2DHeadFollowProfile {
 
 /**
  * Default head/body/arm follow geometry calibrated via Live2D Cubism Core WASM against
- * the built-in dual-posture Cubism 4 model (`live2d/muxiaokui`):
+ * the reference dual-posture Cubism 4 model:
  * - neck roll pivot at +11.7% below canvas center, ParamAngleZ ±30 -> ±15°
  * - symmetric shoulder pivots at ±17.1% headWidth, +11.4% headHeight, ParamArm +1 -> 36°, -1 -> 22°
  * - ParamStand preserves Face_Base position (standLiftRatio 0); models with head lift can override.

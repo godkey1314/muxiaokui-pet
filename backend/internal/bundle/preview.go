@@ -92,7 +92,7 @@ func (s *Service) PreviewBundle(ctx context.Context, zipPath string) (protocol.B
 		voicePack: plan.hasVoicePackFolder,
 		minigames: plan.hasMinigamesFolder,
 	}
-	resp, err := s.buildBundlePreview(ctx, stageDir, manifest, folders)
+	resp, err := s.buildBundlePreview(ctx, stageDir, manifest, folders, "", "")
 	if err != nil {
 		return protocol.BundlePreviewResponse{}, err
 	}
@@ -127,7 +127,7 @@ func readPackManifestMeta(packRootDir string) packManifestMeta {
 func (s *Service) previewLegacyPack(ctx context.Context, stageDir string) (protocol.BundlePreviewResponse, error) {
 	resp := protocol.BundlePreviewResponse{DetectedFormat: "legacy-pack"}
 	meta := readPackManifestMeta(stageDir)
-	vp, err := s.previewVoicePackDir(ctx, stageDir, meta.ID, meta.Name)
+	vp, err := s.previewVoicePackDir(ctx, stageDir, "", meta.ID, meta.Name)
 	if err != nil {
 		return protocol.BundlePreviewResponse{}, err
 	}
@@ -135,16 +135,25 @@ func (s *Service) previewLegacyPack(ctx context.Context, stageDir string) (proto
 	return resp, nil
 }
 
-func (s *Service) previewVoicePackDir(ctx context.Context, packRootDir, manifestID, manifestName string) (*protocol.BundlePreviewVoicePack, error) {
+func (s *Service) previewVoicePackDir(ctx context.Context, packRootDir, requestedPackID, manifestID, manifestName string) (*protocol.BundlePreviewVoicePack, error) {
 	snap, err := pack.ReadVoicePackSnapshotFromDir(packRootDir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: 语音包内容无效: %v", ErrInvalidBundle, err)
 	}
-	return s.previewVoicePackFromSnapshot(ctx, snap, manifestID, manifestName)
+	return s.previewVoicePackFromSnapshot(ctx, snap, requestedPackID, manifestID, manifestName)
 }
 
-func (s *Service) previewVoicePackFromSnapshot(ctx context.Context, snap pack.VoicePackSnapshot, manifestID, manifestName string) (*protocol.BundlePreviewVoicePack, error) {
-	id := strings.TrimSpace(manifestID)
+func (s *Service) previewVoicePackFromSnapshot(ctx context.Context, snap pack.VoicePackSnapshot, requestedPackID, manifestID, manifestName string) (*protocol.BundlePreviewVoicePack, error) {
+	reqID := strings.TrimSpace(requestedPackID)
+	if reqID != "" && s.packs != nil {
+		if err := s.packs.ValidatePackID(reqID); err != nil {
+			return nil, err
+		}
+	}
+	id := reqID
+	if id == "" {
+		id = strings.TrimSpace(manifestID)
+	}
 	if id == "" {
 		id = strings.TrimSpace(snap.ID)
 	}
@@ -156,7 +165,7 @@ func (s *Service) previewVoicePackFromSnapshot(ctx context.Context, snap pack.Vo
 		name = id
 	}
 	out := &protocol.BundlePreviewVoicePack{ID: id, Name: name}
-	if s.packs == nil || id == "" || !strings.HasPrefix(id, pack.PrivatePackPrefix) {
+	if s.packs == nil || id == "" || s.packs.ValidatePackID(id) != nil {
 		return out, nil
 	}
 	if _, statErr := os.Lstat(filepath.Join(s.packs.PacksDir(), id)); statErr != nil {
@@ -173,7 +182,7 @@ func (s *Service) previewVoicePackFromSnapshot(ctx context.Context, snap pack.Vo
 
 // buildBundlePreview diffs an extracted standard bundle staging directory against local state.
 // It is shared by PreviewBundle and by incremental import's default "apply all new/changed" selection.
-func (s *Service) buildBundlePreview(ctx context.Context, stageDir string, manifest protocol.BundleManifest, folders bundleFolders) (protocol.BundlePreviewResponse, error) {
+func (s *Service) buildBundlePreview(ctx context.Context, stageDir string, manifest protocol.BundleManifest, folders bundleFolders, requestedLive2DID, requestedPackID string) (protocol.BundlePreviewResponse, error) {
 	var resp protocol.BundlePreviewResponse
 	var warnings []string
 
@@ -190,7 +199,7 @@ func (s *Service) buildBundlePreview(ctx context.Context, stageDir string, manif
 		if manifest.VoicePack != nil {
 			metaID, metaName = manifest.VoicePack.ID, manifest.VoicePack.Name
 		}
-		vp, vErr := s.previewVoicePackFromSnapshot(ctx, snap, metaID, metaName)
+		vp, vErr := s.previewVoicePackFromSnapshot(ctx, snap, requestedPackID, metaID, metaName)
 		if vErr != nil {
 			return resp, vErr
 		}
@@ -209,7 +218,7 @@ func (s *Service) buildBundlePreview(ctx context.Context, stageDir string, manif
 		if s.live2d == nil {
 			return resp, fmt.Errorf("%w: Live2D 模型服务未初始化", ErrInvalidBundle)
 		}
-		lp, lpErr := s.previewLive2DFolder(ctx, stageDir, manifest, refs, &warnings)
+		lp, lpErr := s.previewLive2DFolder(ctx, stageDir, manifest, requestedLive2DID, refs, &warnings)
 		if lpErr != nil {
 			return resp, lpErr
 		}
@@ -287,42 +296,43 @@ func (s *Service) previewLive2DFolder(
 	ctx context.Context,
 	stageDir string,
 	manifest protocol.BundleManifest,
+	requestedLive2DID string,
 	refs bindingRefSets,
 	warnings *[]string,
 ) (*protocol.BundlePreviewLive2D, error) {
 	live2dRoot := filepath.Join(stageDir, protocol.BundleFolderLive2D)
-	modelSrc := filepath.Join(live2dRoot, "model")
-	if info, sErr := os.Stat(modelSrc); sErr != nil || !info.IsDir() {
-		modelSrc = live2dRoot
-	}
+	modelSrc := resolveBundleLive2DModelSrc(stageDir)
 	srcFP, fpErr := live2d.FingerprintModelDir(modelSrc)
 	if fpErr != nil {
 		return nil, fmt.Errorf("%w: 压缩包中的 Live2D 模型文件无效: %v", ErrInvalidBundle, fpErr)
 	}
 
+	target := s.resolveIncomingLive2DTarget(ctx, requestedLive2DID, &manifest, modelSrc)
+	if target.TargetID != "" {
+		if vErr := s.live2d.ValidateModelID(target.TargetID); vErr != nil {
+			return nil, vErr
+		}
+	}
 	lp := &protocol.BundlePreviewLive2D{}
 	if manifest.Live2D != nil {
 		lp.ID = strings.TrimSpace(manifest.Live2D.ID)
 		lp.Name = strings.TrimSpace(manifest.Live2D.Name)
 	}
-	if lp.Name == "" {
-		lp.Name = lp.ID
+	if target.TargetID != "" {
+		lp.ID = target.TargetID
 	}
 
-	exists := false
-	if lp.ID != "" {
-		if view, gErr := s.live2d.GetModelView(ctx, lp.ID); gErr == nil {
-			exists = true
-			lp.Builtin = view.Builtin
-			if lp.Name == "" {
-				lp.Name = view.Name
-			}
-		}
+	exists := target.Exists
+	if exists && lp.Name == "" {
+		lp.Name = target.ExistingView.Name
+	}
+	if lp.Name == "" {
+		lp.Name = lp.ID
 	}
 	lp.Exists = exists
 
 	var localSnap petassets.CharacterAssetSnapshot
-	if exists && !lp.Builtin {
+	if exists {
 		localFP, _, mErr := s.live2d.ModelFingerprint(ctx, lp.ID)
 		if mErr != nil {
 			return nil, mErr
@@ -342,15 +352,13 @@ func (s *Service) previewLive2DFolder(
 	petAssetsSrc := filepath.Join(live2dRoot, "pet-assets")
 	var srcSnap petassets.CharacterAssetSnapshot
 	hasPetSnap := false
-	if !lp.Builtin {
-		if info, sErr := os.Stat(petAssetsSrc); sErr == nil && info.IsDir() {
-			snap, pErr := petassets.SnapshotFromBundleDir(petAssetsSrc)
-			if pErr != nil {
-				return nil, fmt.Errorf("%w: 角色素材内容无效: %v", ErrInvalidBundle, pErr)
-			}
-			srcSnap = snap
-			hasPetSnap = true
+	if info, sErr := os.Stat(petAssetsSrc); sErr == nil && info.IsDir() {
+		snap, pErr := petassets.SnapshotFromBundleDir(petAssetsSrc)
+		if pErr != nil {
+			return nil, fmt.Errorf("%w: 角色素材内容无效: %v", ErrInvalidBundle, pErr)
 		}
+		srcSnap = snap
+		hasPetSnap = true
 	}
 
 	// Reference sets for binding checks: local existing ∪ bundle source rules / animations.
@@ -377,7 +385,7 @@ func (s *Service) previewLive2DFolder(
 		lp.ItemCategories = diffAssetEntries(srcSnap.Categories, localSnap.Categories)
 	}
 
-	if !exists || lp.Builtin {
+	if !exists {
 		return lp, nil
 	}
 

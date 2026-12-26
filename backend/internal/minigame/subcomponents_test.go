@@ -37,7 +37,6 @@ func sampleLoadedGame(id, vTag string) loadedGame {
 	return loadedGame{
 		id:         id,
 		dir:        "/tmp/" + id,
-		builtin:    false,
 		fileCount:  3,
 		totalBytes: 1024,
 		versionTag: vTag,

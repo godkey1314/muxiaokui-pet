@@ -134,7 +134,7 @@ func (m *Manager) buildGameViewLocked(
 		Version:         g.manifest.Version,
 		Description:     g.manifest.Description,
 		Author:          g.manifest.Author,
-		Builtin:         g.builtin,
+		Builtin:         false,
 		Enabled:         enabled,
 		Entry:           g.manifest.Entry,
 		EntryURL:        buildStaticAssetURL(g.id, g.versionTag, g.manifest.Entry),
@@ -177,9 +177,6 @@ func (m *Manager) scanGamesLocked() []loadedGame {
 		games = append(games, g)
 	}
 	sort.Slice(games, func(i, j int) bool {
-		if games[i].builtin != games[j].builtin {
-			return games[i].builtin
-		}
 		return games[i].id < games[j].id
 	})
 	return games
@@ -282,7 +279,6 @@ func (m *Manager) loadGameLocked(gameID string) (loadedGame, error) {
 	loaded := loadedGame{
 		id:         gameID,
 		dir:        dir,
-		builtin:    !strings.HasPrefix(gameID, PrivateGamePrefix),
 		manifest:   manifest,
 		fileCount:  fileCount,
 		totalBytes: totalBytes,

@@ -121,9 +121,41 @@ func (s *Service) ImportBundleIncremental(ctx context.Context, zipPath string, o
 		stagedMinigames = mgList
 	}
 
+	// Validate target IDs for both voice-pack and Live2D before any preview/staging/mutation.
+	var (
+		resolvedLive2D resolvedLive2DTarget
+		live2dModelSrc string
+		resolvedPack   resolvedPackTarget
+		vpDir          string
+	)
+	if folders.live2d {
+		if s.live2d == nil {
+			return protocol.BundleImportResult{}, fmt.Errorf("%w: Live2D 模型服务未初始化", ErrInvalidBundle)
+		}
+		live2dModelSrc = resolveBundleLive2DModelSrc(stageDir)
+		resolvedLive2D = s.resolveIncomingLive2DTarget(ctx, opts.RequestedLive2DID, &manifest, live2dModelSrc)
+		if resolvedLive2D.TargetID != "" {
+			if vErr := s.live2d.ValidateModelID(resolvedLive2D.TargetID); vErr != nil {
+				return protocol.BundleImportResult{}, vErr
+			}
+		}
+	}
+	if folders.voicePack {
+		if s.packs == nil {
+			return protocol.BundleImportResult{}, fmt.Errorf("%w: 语音包服务未初始化", ErrInvalidBundle)
+		}
+		if reqPack := strings.TrimSpace(opts.RequestedPackID); reqPack != "" {
+			if err := s.packs.ValidatePackID(reqPack); err != nil {
+				return protocol.BundleImportResult{}, err
+			}
+		}
+		vpDir = filepath.Join(stageDir, protocol.BundleFolderVoicePack)
+		resolvedPack = s.resolveIncomingPackTarget(opts.RequestedPackID, &manifest, vpDir)
+	}
+
 	sel := protocol.BundleSelection{}
 	if opts.Selection == nil {
-		preview, pErr := s.buildBundlePreview(ctx, stageDir, manifest, folders)
+		preview, pErr := s.buildBundlePreview(ctx, stageDir, manifest, folders, opts.RequestedLive2DID, opts.RequestedPackID)
 		if pErr != nil {
 			return protocol.BundleImportResult{}, pErr
 		}
@@ -144,36 +176,12 @@ func (s *Service) ImportBundleIncremental(ctx context.Context, zipPath string, o
 		s.rollbackImportedAssets(&createdMinigameIDs, &createdPackID, &createdLive2DID)
 	}
 
-	// Reject built-in model targets before any mutation (voice-pack merge, minigame install, ...).
-	if folders.live2d && manifest.Live2D != nil &&
-		strings.EqualFold(strings.TrimSpace(manifest.Live2D.ID), live2d.DefaultModelID) {
-		return protocol.BundleImportResult{}, fmt.Errorf("%w: 内置模型 %q 受保护，不支持增量更新", ErrInvalidBundle, live2d.DefaultModelID)
-	}
+	emptyDomains := s.snapshotEmptyDomains(ctx, opts.ImportOptions)
 
-	// 1. Voice pack: merge into an existing private pack, otherwise create a new pack.
+	// 1. Voice pack: merge into an existing pack, otherwise create a new pack using the resolved target ID.
 	if folders.voicePack {
-		if s.packs == nil {
-			return protocol.BundleImportResult{}, fmt.Errorf("%w: 语音包服务未初始化", ErrInvalidBundle)
-		}
-		vpDir := filepath.Join(stageDir, protocol.BundleFolderVoicePack)
-		metaID := ""
-		if manifest.VoicePack != nil {
-			metaID = strings.TrimSpace(manifest.VoicePack.ID)
-		}
-		if metaID == "" {
-			metaID = readPackManifestMeta(vpDir).ID
-		}
-		targetPackID := strings.TrimSpace(opts.RequestedPackID)
-		if targetPackID == "" && metaID != "" && strings.HasPrefix(metaID, pack.PrivatePackPrefix) {
-			targetPackID = metaID
-		}
-		packExists := false
-		if targetPackID != "" && strings.HasPrefix(targetPackID, pack.PrivatePackPrefix) {
-			if _, statErr := os.Lstat(filepath.Join(s.packs.PacksDir(), targetPackID)); statErr == nil {
-				packExists = true
-			}
-		}
-		if packExists {
+		targetPackID := resolvedPack.TargetID
+		if resolvedPack.Exists {
 			applied, mErr := s.packs.MergeVoicePackFromDir(ctx, targetPackID, vpDir, sel)
 			if mErr != nil {
 				rollbackImported()
@@ -187,21 +195,17 @@ func (s *Service) ImportBundleIncremental(ctx context.Context, zipPath string, o
 				result.VoicePack = &view
 			}
 		} else {
+			reqPackID := strings.TrimSpace(opts.RequestedPackID)
+			if reqPackID == "" && targetPackID != "" && s.packs.ValidatePackID(targetPackID) == nil {
+				reqPackID = targetPackID
+			}
 			repackPath := filepath.Join(stageDir, "voice-pack-repack.zip")
 			if err := zipDirectoryToFile(ctx, vpDir, repackPath); err != nil {
 				rollbackImported()
 				return protocol.BundleImportResult{}, fmt.Errorf("repack voice-pack: %w", err)
 			}
-			reqPackID := strings.TrimSpace(opts.RequestedPackID)
-			if reqPackID == "" && metaID != "" && opts.OverwriteExisting && strings.HasPrefix(metaID, pack.PrivatePackPrefix) {
-				reqPackID = metaID
-			}
 			packExisted := false
 			if reqPackID != "" {
-				if err := s.packs.ValidateWritablePackID(reqPackID); err != nil {
-					rollbackImported()
-					return protocol.BundleImportResult{}, err
-				}
 				if _, statErr := os.Lstat(filepath.Join(s.packs.PacksDir(), reqPackID)); statErr == nil {
 					packExisted = true
 				}
@@ -229,21 +233,9 @@ func (s *Service) ImportBundleIncremental(ctx context.Context, zipPath string, o
 	existingModelID := ""
 	live2dApplied := false
 	if folders.live2d {
-		if s.live2d == nil {
-			return protocol.BundleImportResult{}, fmt.Errorf("%w: Live2D 模型服务未初始化", ErrInvalidBundle)
-		}
 		live2dRoot := filepath.Join(stageDir, protocol.BundleFolderLive2D)
-		modelSrc := filepath.Join(live2dRoot, "model")
-		if info, sErr := os.Stat(modelSrc); sErr != nil || !info.IsDir() {
-			modelSrc = live2dRoot
-		}
-		reqModelID := strings.TrimSpace(opts.RequestedLive2DID)
-		if reqModelID == "" && manifest.Live2D != nil {
-			cand := strings.TrimSpace(manifest.Live2D.ID)
-			if strings.HasPrefix(cand, live2d.PrivateModelPrefix) {
-				reqModelID = cand
-			}
-		}
+		modelSrc := live2dModelSrc
+		reqModelID := resolvedLive2D.TargetID
 		name := strings.TrimSpace(opts.OverrideName)
 		if name == "" && manifest.Live2D != nil {
 			name = strings.TrimSpace(manifest.Live2D.Name)
@@ -253,23 +245,13 @@ func (s *Service) ImportBundleIncremental(ctx context.Context, zipPath string, o
 			desc = strings.TrimSpace(manifest.Live2D.Description)
 		}
 
-		var existingView protocol.Live2DModelView
-		targetExists := false
-		if reqModelID != "" {
-			if v, gErr := s.live2d.GetModelView(ctx, reqModelID); gErr == nil {
-				existingView = v
-				targetExists = true
-			}
-		}
+		existingView := resolvedLive2D.ExistingView
+		targetExists := resolvedLive2D.Exists
 
-		switch {
-		case targetExists && (existingView.Builtin || !strings.HasPrefix(existingView.ID, live2d.PrivateModelPrefix)):
-			rollbackImported()
-			return protocol.BundleImportResult{}, fmt.Errorf("%w: 内置模型 %q 受保护，不支持增量更新", ErrInvalidBundle, existingView.ID)
-		case targetExists:
+		if targetExists {
 			existingModelID = existingView.ID
 			if sel.Model {
-				if _, iErr := s.live2d.ImportModelFromDir(ctx, modelSrc, existingModelID, name, desc, true, false); iErr != nil {
+				if _, iErr := s.live2d.ImportModelFromDir(ctx, modelSrc, existingModelID, name, desc, true); iErr != nil {
 					rollbackImported()
 					return protocol.BundleImportResult{}, iErr
 				}
@@ -284,7 +266,7 @@ func (s *Service) ImportBundleIncremental(ctx context.Context, zipPath string, o
 					rollbackImported()
 					return protocol.BundleImportResult{}, pErr
 				}
-				applied, mErr := charPetMgr.MergeCharacterAssetsFromDir(ctx, petAssetsSrc, sel, opts.PreserveBuiltinFlag)
+				applied, mErr := charPetMgr.MergeCharacterAssetsFromDir(ctx, petAssetsSrc, sel)
 				if mErr != nil {
 					rollbackImported()
 					return protocol.BundleImportResult{}, fmt.Errorf("增量合并角色素材失败: %w", mErr)
@@ -294,20 +276,18 @@ func (s *Service) ImportBundleIncremental(ctx context.Context, zipPath string, o
 					live2dApplied = true
 				}
 			}
-		default:
-			importedModel, iErr := s.live2d.ImportModelFromDir(ctx, modelSrc, reqModelID, name, desc, opts.OverwriteExisting, opts.AllowBuiltinTarget)
+		} else {
+			importedModel, iErr := s.live2d.ImportModelFromDir(ctx, modelSrc, reqModelID, name, desc, opts.OverwriteExisting)
 			if iErr != nil {
 				if errors.Is(iErr, live2d.ErrModelAlreadyExists) && reqModelID != "" && !opts.OverwriteExisting {
-					importedModel, iErr = s.live2d.ImportModelFromDir(ctx, modelSrc, "", name, desc, false, false)
+					importedModel, iErr = s.live2d.ImportModelFromDir(ctx, modelSrc, "", name, desc, false)
 				}
 				if iErr != nil {
 					rollbackImported()
 					return protocol.BundleImportResult{}, iErr
 				}
 			}
-			if !importedModel.Builtin {
-				createdLive2DID = importedModel.ID
-			}
+			createdLive2DID = importedModel.ID
 			importedModel = applyBundledLive2DPrefs(ctx, s, live2dRoot, manifest, importedModel, &warnings)
 			petAssetsSrc := filepath.Join(live2dRoot, "pet-assets")
 			if info, sErr := os.Stat(petAssetsSrc); sErr == nil && info.IsDir() && s.petAssets != nil {
@@ -316,7 +296,7 @@ func (s *Service) ImportBundleIncremental(ctx context.Context, zipPath string, o
 					rollbackImported()
 					return protocol.BundleImportResult{}, pErr
 				}
-				if err := charPetMgr.ImportCharacterAssetsFromDir(ctx, petAssetsSrc, opts.PreserveBuiltinFlag); err != nil {
+				if err := charPetMgr.ImportCharacterAssetsFromDir(ctx, petAssetsSrc); err != nil {
 					rollbackImported()
 					return protocol.BundleImportResult{}, fmt.Errorf("导入角色专属物品/演出/规则失败: %w", err)
 				}
@@ -390,7 +370,7 @@ func (s *Service) ImportBundleIncremental(ctx context.Context, zipPath string, o
 		if s.personas == nil {
 			warnings = append(warnings, "当前未启用 DSH 角色卡服务，已跳过角色卡导入")
 		} else {
-			staged, pErr := s.personas.ApplyOrStagePersona(ctx, validatedPersona.Name, validatedPersona.Content, opts.Activate)
+			staged, pErr := s.personas.ApplyOrStagePersona(ctx, validatedPersona.Name, validatedPersona.Content, opts.Activate || emptyDomains.persona)
 			if pErr != nil {
 				rollbackImported()
 				return protocol.BundleImportResult{}, pErr
@@ -419,18 +399,7 @@ func (s *Service) ImportBundleIncremental(ctx context.Context, zipPath string, o
 		result.Includes = append(result.Includes, protocol.BundleFolderDSHPlugins)
 	}
 
-	if opts.Activate {
-		if result.Live2D != nil && s.live2d != nil {
-			if activeView, aErr := s.live2d.SetActiveModel(ctx, result.Live2D.ID); aErr == nil {
-				result.Live2D = &activeView
-			}
-		}
-		if result.VoicePack != nil && s.packs != nil {
-			if activePack, aErr := s.packs.SetActivePack(ctx, result.VoicePack.ID); aErr == nil {
-				result.VoicePack = &activePack
-			}
-		}
-	}
+	s.applyDomainActivation(ctx, opts.ImportOptions, emptyDomains, &result)
 
 	result.Warnings = append(result.Warnings, warnings...)
 	result.Applied = &summary

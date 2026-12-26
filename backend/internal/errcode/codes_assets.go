@@ -4,7 +4,6 @@ import "net/http"
 
 const (
 	// Live2D model library codes.
-	BuiltinLive2DReadOnly  Code = "BUILTIN_LIVE2D_READONLY"
 	InvalidArchive         Code = "INVALID_ARCHIVE"
 	InvalidDisplayParam    Code = "INVALID_DISPLAY_PARAM"
 	InvalidLive2DID        Code = "INVALID_LIVE2D_ID"
@@ -42,7 +41,6 @@ const (
 	VoiceSlotNotFound        Code = "VOICE_SLOT_NOT_FOUND"
 
 	// Pet assets & interaction rules codes.
-	BuiltinPetAssetReadOnly  Code = "BUILTIN_PET_ASSET_READONLY"
 	InvalidPetAsset          Code = "INVALID_PET_ASSET"
 	InvalidPetAssetID        Code = "INVALID_PET_ASSET_ID"
 	InvalidPetParam          Code = "INVALID_PET_PARAM"
@@ -56,7 +54,6 @@ const (
 	PetRulesStoreUnavailable Code = "PET_RULES_STORE_UNAVAILABLE"
 
 	// Minigame codes.
-	BuiltinMinigameReadOnly  Code = "BUILTIN_MINIGAME_READONLY"
 	InvalidMinigameArchive   Code = "INVALID_MINIGAME_ARCHIVE"
 	InvalidMinigameID        Code = "INVALID_MINIGAME_ID"
 	InvalidMinigameManifest  Code = "INVALID_MINIGAME_MANIFEST"
@@ -102,7 +99,6 @@ const (
 )
 
 var assetDefinitions = []Definition{
-	{Code: BuiltinLive2DReadOnly, HTTPStatus: http.StatusForbidden, Module: "live2d", DefaultMessage: "内置默认模型受保护不可修改或删除"},
 	{Code: InvalidArchive, HTTPStatus: http.StatusBadRequest, Module: "live2d", DefaultMessage: "压缩包格式或内容无效"},
 	{Code: InvalidDisplayParam, HTTPStatus: http.StatusBadRequest, Module: "live2d", DefaultMessage: "模型构图或标签参数无效"},
 	{Code: InvalidLive2DID, HTTPStatus: http.StatusBadRequest, Module: "live2d", DefaultMessage: "Live2D 模型标识无效"},
@@ -138,7 +134,6 @@ var assetDefinitions = []Definition{
 	{Code: VoicePackSynthBusy, HTTPStatus: http.StatusConflict, Module: "voicepack", DefaultMessage: "该角色包正在合成语音，请稍候"},
 	{Code: VoiceSlotNotFound, HTTPStatus: http.StatusNotFound, Module: "voicepack", DefaultMessage: "指定的语音槽位不存在"},
 
-	{Code: BuiltinPetAssetReadOnly, HTTPStatus: http.StatusForbidden, Module: "petassets", DefaultMessage: "内置桌宠素材受保护不可删除"},
 	{Code: InvalidPetAsset, HTTPStatus: http.StatusBadRequest, Module: "petassets", DefaultMessage: "桌宠素材文件格式或内容无效"},
 	{Code: InvalidPetAssetID, HTTPStatus: http.StatusBadRequest, Module: "petassets", DefaultMessage: "桌宠素材标识无效"},
 	{Code: InvalidPetParam, HTTPStatus: http.StatusBadRequest, Module: "petassets", DefaultMessage: "桌宠素材参数超出允许范围"},
@@ -151,7 +146,6 @@ var assetDefinitions = []Definition{
 	{Code: PetAssetUnavailable, HTTPStatus: http.StatusServiceUnavailable, Module: "petassets", DefaultMessage: "桌宠素材库未初始化"},
 	{Code: PetRulesStoreUnavailable, HTTPStatus: http.StatusServiceUnavailable, Module: "petassets", DefaultMessage: "交互规则持久化存储未就绪"},
 
-	{Code: BuiltinMinigameReadOnly, HTTPStatus: http.StatusForbidden, Module: "minigame", DefaultMessage: "内置小游戏受保护不可删除"},
 	{Code: InvalidMinigameArchive, HTTPStatus: http.StatusBadRequest, Module: "minigame", DefaultMessage: "小游戏压缩包格式或内容无效"},
 	{Code: InvalidMinigameID, HTTPStatus: http.StatusBadRequest, Module: "minigame", DefaultMessage: "小游戏标识无效"},
 	{Code: InvalidMinigameManifest, HTTPStatus: http.StatusBadRequest, Module: "minigame", DefaultMessage: "小游戏协议清单 game.json 校验未通过"},

@@ -100,11 +100,11 @@ func (l *Loader) ListPacks(ctx context.Context) (protocol.PackListResponse, erro
 	}, nil
 }
 
-// CreatePack creates a new private character pack (strictly under packs/local-*) via an atomic staging directory.
+// CreatePack creates a new character pack via an atomic staging directory.
 func (l *Loader) CreatePack(ctx context.Context, req protocol.CreatePackRequest) (protocol.CharacterPackView, error) {
 	id := strings.TrimSpace(req.ID)
-	if !isValidPrivatePackID(id) {
-		return protocol.CharacterPackView{}, fmt.Errorf("%w: 私有角色包 ID 必须以 %q 开头，仅含字母/数字/短横线/下划线且不超过 64 字符", ErrInvalidPackID, PrivatePackPrefix)
+	if err := l.ValidatePackID(id); err != nil {
+		return protocol.CharacterPackView{}, err
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -169,10 +169,10 @@ func (l *Loader) CreatePack(ctx context.Context, req protocol.CreatePackRequest)
 	return l.buildPackViewLocked(id, manifest, targetDir, activeID), nil
 }
 
-// UpdatePack updates metadata fields of a private character pack (non-local packs are read-only).
+// UpdatePack updates metadata fields of an installed character pack.
 func (l *Loader) UpdatePack(ctx context.Context, packID string, req protocol.UpdatePackRequest) (protocol.CharacterPackView, error) {
 	id := strings.TrimSpace(packID)
-	if err := l.ValidateWritablePackID(id); err != nil {
+	if err := l.ValidatePackID(id); err != nil {
 		return protocol.CharacterPackView{}, err
 	}
 	name := strings.TrimSpace(req.Name)
@@ -237,11 +237,11 @@ func (l *Loader) SetActivePack(ctx context.Context, packID string) (protocol.Cha
 	return l.buildPackViewLocked(id, m, packDir, id), nil
 }
 
-// DeletePack atomically moves a private character pack out of packsDir before updating active_pack_id
+// DeletePack atomically moves a character pack out of packsDir before updating active_pack_id
 // and removing files outside the write lock, preventing half-deleted directories when Windows holds open handles.
 func (l *Loader) DeletePack(ctx context.Context, packID string) (protocol.PackDeleteResponse, error) {
 	id := strings.TrimSpace(packID)
-	if err := l.ValidateWritablePackID(id); err != nil {
+	if err := l.ValidatePackID(id); err != nil {
 		return protocol.PackDeleteResponse{}, err
 	}
 

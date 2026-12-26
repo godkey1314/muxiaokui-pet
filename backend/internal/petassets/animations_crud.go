@@ -33,9 +33,6 @@ func (m *Manager) ListAnimations(ctx context.Context) (protocol.PetAnimationList
 		items = append(items, m.buildAnimationView(rec))
 	}
 	sort.Slice(items, func(i, j int) bool {
-		if items[i].Builtin != items[j].Builtin {
-			return items[i].Builtin
-		}
 		return items[i].ID < items[j].ID
 	})
 	return protocol.PetAnimationListResponse{
@@ -362,10 +359,6 @@ func (m *Manager) DeleteAnimation(ctx context.Context, id string) (protocol.PetA
 	if idx < 0 {
 		m.mu.Unlock()
 		return protocol.PetAssetDeleteResponse{}, fmt.Errorf("%w: %s", ErrAssetNotFound, cleanID)
-	}
-	if cat.Animations[idx].Builtin {
-		m.mu.Unlock()
-		return protocol.PetAssetDeleteResponse{}, fmt.Errorf("%w: 内置扩展动画 %s 仅支持调整参数，禁止删除", ErrBuiltinReadOnly, cleanID)
 	}
 
 	animDir, trashAssetDir, stageDir, moved, moveErr := m.stageDeleteAssetDirLocked(animationsDirName, cat.Animations[idx].ID)

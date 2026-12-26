@@ -110,8 +110,10 @@ export function useLive2DDisplaySync({
 		};
 	}, [clearPendingDisplaySync]);
 
+	const prevSelectedIdRef = useRef(selectedModelId);
 	useEffect(() => {
-		if (selectedModelId) {
+		if (prevSelectedIdRef.current !== selectedModelId) {
+			prevSelectedIdRef.current = selectedModelId;
 			clearPendingDisplaySync();
 		}
 	}, [selectedModelId, clearPendingDisplaySync]);

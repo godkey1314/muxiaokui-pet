@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	PrivatePackPrefix      = "local-"
 	settingActivePackID    = "active_pack_id"
 	maxManifestBytes       = 256 * 1024
 	MaxRefAudioBytes       = 16 * 1024 * 1024
@@ -153,16 +152,7 @@ func (l *Loader) ResolveFFmpegBinary() (string, error) {
 func (l *Loader) ValidatePackID(packID string) error {
 	id := strings.TrimSpace(packID)
 	if !isValidPackID(id) {
-		return fmt.Errorf("%w: 角色包标识仅支持小写字母、数字、短横线与下划线（1~64 字符）", ErrInvalidPackID)
-	}
-	return nil
-}
-
-// ValidateWritablePackID restricts all write/delete operations strictly to private local-* directories ignored by .gitignore.
-func (l *Loader) ValidateWritablePackID(packID string) error {
-	id := strings.TrimSpace(packID)
-	if !isValidPrivatePackID(id) {
-		return fmt.Errorf("%w: 写操作仅允许针对私有角色包（须以 %q 开头且仅含小写字母/数字/短横线/下划线）", ErrInvalidPackID, PrivatePackPrefix)
+		return fmt.Errorf("%w: 角色包标识须以小写字母或数字开头，仅支持小写字母、数字、短横线与下划线（1~64 字符）", ErrInvalidPackID)
 	}
 	return nil
 }
@@ -253,7 +243,7 @@ func (l *Loader) nextAvailablePackIDLocked(excludeID string) string {
 	candidates := make([]string, 0, len(entries))
 	for _, ent := range entries {
 		name := ent.Name()
-		if strings.EqualFold(name, excludeID) || strings.HasPrefix(name, ".") || !isValidPrivatePackID(name) {
+		if strings.EqualFold(name, excludeID) || strings.HasPrefix(name, ".") || !isValidPackID(name) {
 			continue
 		}
 		if _, _, loadErr := l.loadManifestLocked(name); loadErr != nil {

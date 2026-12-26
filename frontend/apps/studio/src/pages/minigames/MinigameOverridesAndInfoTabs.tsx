@@ -261,7 +261,7 @@ export function MinigameInfoTab({
 					</div>
 					<div className="text-[10.5px] opacity-70">
 						支持 PNG / WebP / GIF / JPEG（建议方形图标，存于 .overrides
-						不修改原包，内置游戏亦可替换）
+						不修改原包，任意已导入小游戏均可替换）
 					</div>
 					<div className="flex flex-wrap items-center gap-1.5 pt-0.5">
 						<label className="zine-btn zine-btn-primary inline-flex cursor-pointer items-center px-2.5 py-1 text-[11px] font-bold focus-within:ring-2 focus-within:ring-amber-500">
@@ -310,7 +310,7 @@ export function MinigameInfoTab({
 					</div>
 					<div>
 						<span className="opacity-65">作者：</span>
-						<span className="font-bold">{selectedGame.author || "内置 / 创作者"}</span>
+						<span className="font-bold">{selectedGame.author || "创作者"}</span>
 					</div>
 					<div>
 						<span className="opacity-65">入口文件：</span>

@@ -20,7 +20,7 @@ type Live2DModelView struct {
 	ID              string              `json:"id"`
 	Name            string              `json:"name"`
 	Description     string              `json:"description"`
-	Builtin         bool                `json:"builtin"`
+	Builtin         bool                `json:"builtin"` // Retained as false for wire compatibility with existing clients.
 	Active          bool                `json:"active"`
 	EntryFile       string              `json:"entryFile"`
 	ModelURL        string              `json:"modelUrl,omitempty"`
@@ -47,7 +47,7 @@ type ActiveLive2DResponse struct {
 	ID            string              `json:"id"`
 	Name          string              `json:"name"`
 	Description   string              `json:"description"`
-	Builtin       bool                `json:"builtin"`
+	Builtin       bool                `json:"builtin"` // Retained as false for wire compatibility with existing clients.
 	EntryFile     string              `json:"entryFile"`
 	ModelURL      string              `json:"modelUrl"`
 	Expressions   []string            `json:"expressions"`

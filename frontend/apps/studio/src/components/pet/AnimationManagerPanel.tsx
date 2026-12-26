@@ -286,7 +286,7 @@ export function AnimationManagerPanel({
 	}
 
 	async function handleDelete(item: PetAnimationView) {
-		if (anyBusy || item.builtin) return;
+		if (anyBusy) return;
 		const ctrl = beginWrite();
 		if (!ctrl) return;
 		setDeletingId(item.id);

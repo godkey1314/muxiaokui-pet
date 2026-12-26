@@ -347,8 +347,13 @@ func TestVoicePackSnapshotEqualityAndErrors(t *testing.T) {
 		t.Fatalf("expected ErrInvalidVoicePack on merge with invalid audio, got %v", err)
 	}
 
-	// Merging is rejected for non-private pack ids.
-	if _, err := loader.MergeVoicePackFromDir(ctx, "demo", srcRoot, protocol.BundleSelection{VoiceLines: []string{"s1/l1"}}); !errors.Is(err, ErrInvalidPackID) {
-		t.Fatalf("expected ErrInvalidPackID for non-private pack, got %v", err)
+	// Merging fails cleanly for missing valid packs and rejects invalid pack IDs.
+	if _, err := loader.MergeVoicePackFromDir(ctx, "demo", srcRoot, protocol.BundleSelection{VoiceLines: []string{"s1/l1"}}); !errors.Is(err, ErrPackNotFound) {
+		t.Fatalf("expected ErrPackNotFound for missing valid pack, got %v", err)
+	}
+	for _, badID := range []string{"Demo", "con", "-bad"} {
+		if _, err := loader.MergeVoicePackFromDir(ctx, badID, srcRoot, protocol.BundleSelection{VoiceLines: []string{"s1/l1"}}); !errors.Is(err, ErrInvalidPackID) {
+			t.Fatalf("expected ErrInvalidPackID for %q, got %v", badID, err)
+		}
 	}
 }

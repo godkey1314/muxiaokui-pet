@@ -170,9 +170,7 @@ export function VoiceSlotDirectorySidebar({
 					style={{ color: "var(--zine-paper-fg-2)" }}
 				>
 					{totalSlotsCount === 0
-						? isReadonly
-							? "当前只读角色包尚未配置台词场景。"
-							: "暂无场景，点上方「+ 新场景」或下方模板添加。"
+						? "暂无场景，点上方「+ 新场景」或下方模板添加。"
 						: "没有匹配的场景或台词。"}
 				</div>
 			) : (

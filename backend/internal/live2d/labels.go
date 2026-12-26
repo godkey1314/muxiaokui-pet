@@ -79,7 +79,7 @@ func validateAndNormalizeModelLabels(req protocol.UpdateLive2DLabelsRequest) (pr
 }
 
 // UpdateModelLabels persists custom expression & motion-group labels for an installed model
-// (including the builtin muxiaokui model) and returns the updated model view.
+// and returns the updated model view.
 func (m *Manager) UpdateModelLabels(ctx context.Context, modelID string, req protocol.UpdateLive2DLabelsRequest) (protocol.Live2DModelView, error) {
 	id := strings.TrimSpace(modelID)
 	if err := m.ValidateModelID(id); err != nil {

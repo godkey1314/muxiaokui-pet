@@ -339,7 +339,7 @@ export function ItemWarehousePanel({
 	}
 
 	async function handleDelete(item: PetItemView) {
-		if (anyBusy || item.builtin) return;
+		if (anyBusy) return;
 		const ctrl = beginWrite();
 		if (!ctrl) return;
 		setDeletingId(item.id);

@@ -88,31 +88,26 @@ export function MinigameTopToolbar({
 									>
 										{selectedGame.enabled ? "已启用" : "已隐藏"}
 									</button>
-									{!selectedGame.builtin && (
-										<>
-											<button
-												type="button"
-												disabled={exportingGameId !== null}
-												onClick={() => onExportGame(selectedGame)}
-												className="h-7 rounded-lg border px-2 text-[11px] font-bold transition disabled:opacity-50"
-												style={{
-													borderColor:
-														"color-mix(in srgb, var(--zine-ink-border), transparent 65%)",
-													background: "rgba(255,255,255,0.8)",
-												}}
-											>
-												{exportingGameId === selectedGame.id ? "导出中..." : "导出 .zip"}
-											</button>
-											<button
-												type="button"
-												disabled={gameActionBusyId !== null}
-												onClick={() => onDeleteGame(selectedGame)}
-												className="h-7 rounded-lg border border-rose-500/35 px-2 text-[11px] font-bold text-rose-600 transition hover:bg-rose-500/10 disabled:opacity-50"
-											>
-												删除
-											</button>
-										</>
-									)}
+									<button
+										type="button"
+										disabled={exportingGameId !== null}
+										onClick={() => onExportGame(selectedGame)}
+										className="h-7 rounded-lg border px-2 text-[11px] font-bold transition disabled:opacity-50"
+										style={{
+											borderColor: "color-mix(in srgb, var(--zine-ink-border), transparent 65%)",
+											background: "rgba(255,255,255,0.8)",
+										}}
+									>
+										{exportingGameId === selectedGame.id ? "导出中..." : "导出 .zip"}
+									</button>
+									<button
+										type="button"
+										disabled={gameActionBusyId !== null}
+										onClick={() => onDeleteGame(selectedGame)}
+										className="h-7 rounded-lg border border-rose-500/35 px-2 text-[11px] font-bold text-rose-600 transition hover:bg-rose-500/10 disabled:opacity-50"
+									>
+										删除
+									</button>
 								</>
 							)}
 						</div>

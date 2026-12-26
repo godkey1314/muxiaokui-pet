@@ -318,7 +318,7 @@ func (m *Manager) buildAnimationView(rec animationRecord) protocol.PetAnimationV
 		ID:          rec.ID,
 		Name:        rec.Name,
 		Description: rec.Description,
-		Builtin:     rec.Builtin,
+		Builtin:     false,
 		Kind:        kind,
 		FPS:         round2(fps),
 		Loop:        rec.Loop,
@@ -336,7 +336,6 @@ func prepareImportedAnimation(
 	rec animationRecord,
 	srcDir string,
 	srcReal string,
-	preserveBuiltinFlag bool,
 	now time.Time,
 ) (animationRecord, []validatedFrame, bool, error) {
 	kind := strings.TrimSpace(rec.Kind)
@@ -398,9 +397,7 @@ func prepareImportedAnimation(
 	if err := normalizeImportedAnimationPerformance(&cp); err != nil {
 		return animationRecord{}, nil, false, err
 	}
-	if !preserveBuiltinFlag {
-		cp.Builtin = false
-	}
+	cp.Builtin = false
 	cp.VersionTag = newVersionTag(now, totalBytes)
 	cp.UpdatedAt = now.Format(time.RFC3339Nano)
 	return cp, validated, true, nil

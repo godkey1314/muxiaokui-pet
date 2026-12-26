@@ -42,7 +42,7 @@ type BundlePreviewLive2D struct {
 	ID             string                 `json:"id"`
 	Name           string                 `json:"name"`
 	Exists         bool                   `json:"exists"`
-	Builtin        bool                   `json:"builtin,omitempty"`
+	Builtin        bool                   `json:"builtin,omitempty"` // Retained as false for wire compatibility with existing clients.
 	ModelChanged   bool                   `json:"modelChanged,omitempty"`
 	Items          []BundlePreviewEntry   `json:"items,omitempty"`
 	Animations     []BundlePreviewEntry   `json:"animations,omitempty"`

@@ -3,6 +3,7 @@ package live2d
 import (
 	"archive/zip"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -15,13 +16,14 @@ import (
 	"muxiaokui-companion/internal/protocol"
 )
 
-// ImportModelZip validates and extracts a Cubism 4 Live2D .zip archive into live2d/local-<slug>/.
+// ImportModelZip validates and extracts a Cubism 4 Live2D .zip archive into live2d/<id>/
+// (auto-allocating local-<slug> when requestedID is empty).
 func (m *Manager) ImportModelZip(ctx context.Context, zipPath, requestedID, displayName, description string) (protocol.Live2DModelView, error) {
 	if err := ctx.Err(); err != nil {
 		return protocol.Live2DModelView{}, err
 	}
 	if reqID := strings.TrimSpace(requestedID); reqID != "" {
-		if err := m.ValidateWritableModelID(reqID); err != nil {
+		if err := m.ValidateModelID(reqID); err != nil {
 			return protocol.Live2DModelView{}, err
 		}
 	}
@@ -182,6 +184,8 @@ func (m *Manager) ImportModelZip(ctx context.Context, zipPath, requestedID, disp
 	if err := os.MkdirAll(m.rootDir, 0o755); err != nil {
 		return protocol.Live2DModelView{}, fmt.Errorf("ensure live2d root dir: %w", err)
 	}
+	prevPersisted := m.ActiveModelID(ctx)
+	prevEffective := m.resolveEffectiveActiveIDLocked(ctx)
 	targetID, err := m.resolveImportTargetIDLocked(requestedID, inferredName, inspected.entryRel)
 	if err != nil {
 		return protocol.Live2DModelView{}, err
@@ -208,6 +212,9 @@ func (m *Manager) ImportModelZip(ctx context.Context, zipPath, requestedID, disp
 		return protocol.Live2DModelView{}, fmt.Errorf("commit imported live2d model: %w", err)
 	}
 	m.inspectCache.Invalidate(targetID)
+	if prevEffective != "" && !strings.EqualFold(prevEffective, targetID) && !strings.EqualFold(prevPersisted, prevEffective) {
+		_ = m.prefs.TrySetActiveModelID(ctx, prevEffective)
+	}
 
 	prefs := m.prefs.ReadDisplayPrefs(ctx)
 	activeID := m.resolveEffectiveActiveIDLocked(ctx)
@@ -266,7 +273,7 @@ func (m *Manager) ExportModelToZip(ctx context.Context, modelID string, zw *zip.
 			return rErr
 		}
 		normRel := filepath.ToSlash(rel)
-		if !isAllowedLive2DImportFile(normRel) && !strings.EqualFold(normRel, metaFileName) {
+		if isIgnoredArchiveEntry(normRel) || !isAllowedLive2DImportFile(normRel) {
 			return nil
 		}
 		realFile, evalErr := filepath.EvalSymlinks(p)
@@ -314,6 +321,29 @@ func (m *Manager) ExportModelToZip(ctx context.Context, modelID string, zw *zip.
 		if cpErr != nil {
 			return protocol.Live2DModelView{}, cpErr
 		}
+	}
+	metaRaw, mErr := json.MarshalIndent(modelMeta{
+		ID:          view.ID,
+		Name:        view.Name,
+		Description: view.Description,
+		EntryFile:   view.EntryFile,
+	}, "", "  ")
+	if mErr != nil {
+		return protocol.Live2DModelView{}, fmt.Errorf("marshal live2d meta for export: %w", mErr)
+	}
+	metaZipName := metaFileName
+	if cleanPrefix != "" {
+		metaZipName = cleanPrefix + "/" + metaFileName
+	}
+	metaDst, cErr := zw.CreateHeader(&zip.FileHeader{
+		Name:   metaZipName,
+		Method: zip.Deflate,
+	})
+	if cErr != nil {
+		return protocol.Live2DModelView{}, cErr
+	}
+	if _, wErr := metaDst.Write(append(metaRaw, '\n')); wErr != nil {
+		return protocol.Live2DModelView{}, wErr
 	}
 	return view, nil
 }

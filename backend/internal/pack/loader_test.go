@@ -115,13 +115,13 @@ func TestDeleteActivePackSwitchesToRemainingPack(t *testing.T) {
 	if _, err := loader.SetActivePack(ctx, "local-second"); err != nil {
 		t.Fatalf("SetActivePack(local-second): %v", err)
 	}
-	// A non-private legacy directory must never be chosen as the replacement active pack ("demo" sorts before "local-first").
-	demoDir := filepath.Join(root, "packs", "demo")
-	if err := os.MkdirAll(demoDir, 0o755); err != nil {
-		t.Fatalf("mkdir non-private demo dir: %v", err)
+	// An invalid directory name must never be chosen as the replacement active pack ("_invalid" sorts before "local-first").
+	invalidDir := filepath.Join(root, "packs", "_invalid")
+	if err := os.MkdirAll(invalidDir, 0o755); err != nil {
+		t.Fatalf("mkdir invalid dir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(demoDir, "manifest.json"), []byte(`{"id":"demo","name":"Demo","version":"1.0.0"}`), 0o644); err != nil {
-		t.Fatalf("write non-private demo manifest: %v", err)
+	if err := os.WriteFile(filepath.Join(invalidDir, "manifest.json"), []byte(`{"id":"_invalid","name":"Invalid","version":"1.0.0"}`), 0o644); err != nil {
+		t.Fatalf("write invalid dir manifest: %v", err)
 	}
 	delRes, err := loader.DeletePack(ctx, "local-second")
 	if err != nil || delRes.ActivePackID != "local-first" {
@@ -130,8 +130,8 @@ func TestDeleteActivePackSwitchesToRemainingPack(t *testing.T) {
 	if got := loader.ActivePackID(ctx); got != "local-first" {
 		t.Fatalf("expected active pack local-first after delete, got %q", got)
 	}
-	if err := os.RemoveAll(demoDir); err != nil {
-		t.Fatalf("remove non-private demo dir: %v", err)
+	if err := os.RemoveAll(invalidDir); err != nil {
+		t.Fatalf("remove invalid dir: %v", err)
 	}
 	listed, err := loader.ListPacks(ctx)
 	if err != nil || listed.ActivePackID != "local-first" || len(listed.Items) != 1 || listed.Items[0].ID != "local-first" || !listed.Items[0].Active {
@@ -217,20 +217,36 @@ func TestCreatorPackLifecycleFFmpegNormalizationAndZipRoundTrip(t *testing.T) {
 	loader := NewLoader(packsDir, st)
 	loader.SetFFmpegPath(ffmpegBin)
 
-	// 1. Non-local-* IDs are rejected for writes and the first private pack starts blank + auto-activated.
-	if _, err := loader.CreatePack(ctx, protocol.CreatePackRequest{ID: "public-pack", Name: "bad"}); !errors.Is(err, ErrInvalidPackID) {
-		t.Fatalf("expected ErrInvalidPackID for non-local prefix, got %v", err)
+	// 1. Invalid pack IDs are rejected uniformly, missing valid IDs return ErrPackNotFound, and non-local-* IDs work uniformly.
+	for _, badID := range []string{"Demo", "DEMO", "con", "-bad"} {
+		if _, err := loader.CreatePack(ctx, protocol.CreatePackRequest{ID: badID, Name: "bad"}); !errors.Is(err, ErrInvalidPackID) {
+			t.Fatalf("expected ErrInvalidPackID creating %q, got %v", badID, err)
+		}
+		if _, err := loader.UpdatePack(ctx, badID, protocol.UpdatePackRequest{Name: "bad"}); !errors.Is(err, ErrInvalidPackID) {
+			t.Fatalf("expected ErrInvalidPackID updating %q, got %v", badID, err)
+		}
+		if _, err := loader.DeletePack(ctx, badID); !errors.Is(err, ErrInvalidPackID) {
+			t.Fatalf("expected ErrInvalidPackID deleting %q, got %v", badID, err)
+		}
+		if _, err := loader.DeleteMedia(ctx, badID, "backdrop"); !errors.Is(err, ErrInvalidPackID) {
+			t.Fatalf("expected ErrInvalidPackID deleting media on %q, got %v", badID, err)
+		}
 	}
-	for _, legacyID := range []string{"demo", "Demo", "DEMO"} {
-		if _, err := loader.UpdatePack(ctx, legacyID, protocol.UpdatePackRequest{Name: "hacked"}); !errors.Is(err, ErrInvalidPackID) {
-			t.Fatalf("expected ErrInvalidPackID updating %q, got %v", legacyID, err)
-		}
-		if _, err := loader.DeletePack(ctx, legacyID); !errors.Is(err, ErrInvalidPackID) {
-			t.Fatalf("expected ErrInvalidPackID deleting %q, got %v", legacyID, err)
-		}
-		if _, err := loader.DeleteMedia(ctx, legacyID, "backdrop"); !errors.Is(err, ErrInvalidPackID) {
-			t.Fatalf("expected ErrInvalidPackID deleting media on %q, got %v", legacyID, err)
-		}
+	if _, err := loader.UpdatePack(ctx, "demo", protocol.UpdatePackRequest{Name: "missing"}); !errors.Is(err, ErrPackNotFound) {
+		t.Fatalf("expected ErrPackNotFound updating missing valid pack, got %v", err)
+	}
+	if _, err := loader.DeletePack(ctx, "demo"); !errors.Is(err, ErrPackNotFound) {
+		t.Fatalf("expected ErrPackNotFound deleting missing valid pack, got %v", err)
+	}
+	if _, err := loader.DeleteMedia(ctx, "demo", "backdrop"); !errors.Is(err, ErrPackNotFound) {
+		t.Fatalf("expected ErrPackNotFound deleting media on missing valid pack, got %v", err)
+	}
+	publicPack, err := loader.CreatePack(ctx, protocol.CreatePackRequest{ID: "public-pack", Name: "Public"})
+	if err != nil || publicPack.ID != "public-pack" || !publicPack.Active {
+		t.Fatalf("expected non-local pack create to succeed uniformly, got %+v err=%v", publicPack, err)
+	}
+	if _, err := loader.DeletePack(ctx, "public-pack"); err != nil {
+		t.Fatalf("expected non-local pack delete to succeed uniformly, got %v", err)
 	}
 
 	// 2. Create a blank private pack (no cloned demo assets) and update metadata.
@@ -340,15 +356,25 @@ func TestCreatorPackLifecycleFFmpegNormalizationAndZipRoundTrip(t *testing.T) {
 		t.Fatalf("expected backdrop removed via DeleteMedia, got %v %+v", err, afterDelBg.Backdrop)
 	}
 
-	// Conflict on explicit existing ID; auto-rename when requestedID is empty.
+	// Conflict on explicit existing ID; any valid ID (including non-local-* IDs like "demo") is accepted; malformed/reserved IDs rejected.
 	if _, err := loader.ImportPackZip(ctx, exportZipPath, "local-restored"); !errors.Is(err, ErrPackAlreadyExists) {
 		t.Fatalf("expected ErrPackAlreadyExists on duplicate explicit ID, got %v", err)
 	}
-	if _, err := loader.ImportPackZip(ctx, exportZipPath, "demo"); !errors.Is(err, ErrInvalidPackID) {
-		t.Fatalf("expected ErrInvalidPackID importing with non-private id, got %v", err)
+	if _, err := loader.ImportPackZip(ctx, exportZipPath, "con"); !errors.Is(err, ErrInvalidPackID) {
+		t.Fatalf("expected ErrInvalidPackID importing with Windows reserved id, got %v", err)
+	}
+	if _, err := loader.ImportPackZip(ctx, exportZipPath, "-bad"); !errors.Is(err, ErrInvalidPackID) {
+		t.Fatalf("expected ErrInvalidPackID importing with leading dash, got %v", err)
+	}
+	demoImported, err := loader.ImportPackZip(ctx, exportZipPath, "demo")
+	if err != nil || demoImported.ID != "demo" {
+		t.Fatalf("expected non-local-* id demo import to succeed uniformly, got %v %+v", err, demoImported)
+	}
+	if _, err := loader.DeletePack(ctx, "demo"); err != nil {
+		t.Fatalf("expected DeletePack(demo) to succeed uniformly, got %v", err)
 	}
 	autoImported, err := loader.ImportPackZip(ctx, exportZipPath, "")
-	if err != nil || !strings.HasPrefix(autoImported.ID, PrivatePackPrefix) {
+	if err != nil || autoImported.ID == "" {
 		t.Fatalf("auto-named import failed: %v %+v", err, autoImported)
 	}
 	assertNoStagingLeftovers(t, packsDir)

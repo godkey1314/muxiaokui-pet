@@ -152,6 +152,9 @@ func (m *Manager) invalidateCatalogCache() {
 }
 
 func (m *Manager) writeCatalogAtomicLocked(cat catalogFile) error {
+	if m.retired.Load() {
+		return fmt.Errorf("%w: 角色作用域已删除", ErrAssetNotFound)
+	}
 	return m.catalog.writeAtomic(m.rootDir, cat)
 }
 

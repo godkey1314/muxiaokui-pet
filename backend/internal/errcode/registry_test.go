@@ -183,7 +183,6 @@ func TestRepresentativeDomainCodesLookupAndStatus(t *testing.T) {
 		{code: DownloadsInFlight, wantStatus: http.StatusConflict, wantModule: "modelmgr"},
 		// Live2D assets
 		{code: Live2DFileNotFound, wantStatus: http.StatusNotFound, wantModule: "live2d"},
-		{code: BuiltinLive2DReadOnly, wantStatus: http.StatusForbidden, wantModule: "live2d"},
 		{code: Live2DTooLarge, wantStatus: http.StatusRequestEntityTooLarge, wantModule: "live2d"},
 		{code: Live2DTimeout, wantStatus: http.StatusGatewayTimeout, wantModule: "live2d"},
 		// Character & voice packs
@@ -192,12 +191,10 @@ func TestRepresentativeDomainCodesLookupAndStatus(t *testing.T) {
 		{code: VoicePackSynthBusy, wantStatus: http.StatusConflict, wantModule: "voicepack"},
 		{code: VoiceAudioNotFound, wantStatus: http.StatusNotFound, wantModule: "voicepack"},
 		// Pet assets
-		{code: BuiltinPetAssetReadOnly, wantStatus: http.StatusForbidden, wantModule: "petassets"},
 		{code: PetAssetTooLarge, wantStatus: http.StatusRequestEntityTooLarge, wantModule: "petassets"},
 		{code: PetAssetNotFound, wantStatus: http.StatusNotFound, wantModule: "petassets"},
 		// Minigames
 		{code: MinigameArchiveTooLarge, wantStatus: http.StatusRequestEntityTooLarge, wantModule: "minigame"},
-		{code: BuiltinMinigameReadOnly, wantStatus: http.StatusForbidden, wantModule: "minigame"},
 		{code: InvalidMinigameManifest, wantStatus: http.StatusBadRequest, wantModule: "minigame"},
 		{code: MinigameFileNotFound, wantStatus: http.StatusNotFound, wantModule: "minigame"},
 		// Bundles

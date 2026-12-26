@@ -105,20 +105,40 @@ func TestVoicePackEmptyStateAndLegacyIDsRejected(t *testing.T) {
 		t.Fatalf("unexpected voice pack json: %s", string(raw))
 	}
 
-	// Legacy non-private ids are plain invalid ids: no built-in demo pack exists anymore.
+	// Missing valid pack IDs return ErrPackNotFound; invalid pack IDs return ErrInvalidPackID.
 	if _, err := loader.GetVoicePack(ctx, "demo", false); !errors.Is(err, ErrPackNotFound) {
-		t.Fatalf("expected ErrPackNotFound for missing legacy demo pack, got %v", err)
+		t.Fatalf("expected ErrPackNotFound for missing valid demo pack, got %v", err)
 	}
-	for _, legacyID := range []string{"demo", "Demo", "DEMO"} {
-		if _, err := loader.SaveVoicePackScripts(ctx, legacyID, protocol.UpdateVoicePackRequest{}); !errors.Is(err, ErrInvalidPackID) {
-			t.Fatalf("expected ErrInvalidPackID saving scripts on %q, got %v", legacyID, err)
+	if _, err := loader.SaveVoicePackScripts(ctx, "demo", protocol.UpdateVoicePackRequest{}); !errors.Is(err, ErrPackNotFound) {
+		t.Fatalf("expected ErrPackNotFound saving scripts on missing demo pack, got %v", err)
+	}
+	if _, err := loader.SaveVoicePackLineAudio(ctx, "demo", "line-1", makeTestWAVBytes(24000, 12000), "a.wav"); !errors.Is(err, ErrPackNotFound) {
+		t.Fatalf("expected ErrPackNotFound saving audio on missing demo pack, got %v", err)
+	}
+	if _, err := loader.DeleteVoicePackLineAudio(ctx, "demo", "line-1"); !errors.Is(err, ErrPackNotFound) {
+		t.Fatalf("expected ErrPackNotFound deleting audio on missing demo pack, got %v", err)
+	}
+	for _, badID := range []string{"Demo", "DEMO", "con", "-bad"} {
+		if _, err := loader.SaveVoicePackScripts(ctx, badID, protocol.UpdateVoicePackRequest{}); !errors.Is(err, ErrInvalidPackID) {
+			t.Fatalf("expected ErrInvalidPackID saving scripts on %q, got %v", badID, err)
 		}
-		if _, err := loader.SaveVoicePackLineAudio(ctx, legacyID, "line-1", makeTestWAVBytes(24000, 12000), "a.wav"); !errors.Is(err, ErrInvalidPackID) {
-			t.Fatalf("expected ErrInvalidPackID saving audio on %q, got %v", legacyID, err)
+		if _, err := loader.SaveVoicePackLineAudio(ctx, badID, "line-1", makeTestWAVBytes(24000, 12000), "a.wav"); !errors.Is(err, ErrInvalidPackID) {
+			t.Fatalf("expected ErrInvalidPackID saving audio on %q, got %v", badID, err)
 		}
-		if _, err := loader.DeleteVoicePackLineAudio(ctx, legacyID, "line-1"); !errors.Is(err, ErrInvalidPackID) {
-			t.Fatalf("expected ErrInvalidPackID deleting audio on %q, got %v", legacyID, err)
+		if _, err := loader.DeleteVoicePackLineAudio(ctx, badID, "line-1"); !errors.Is(err, ErrInvalidPackID) {
+			t.Fatalf("expected ErrInvalidPackID deleting audio on %q, got %v", badID, err)
 		}
+	}
+	// Non-local-* packs are equally writable once created.
+	if _, err := loader.CreatePack(ctx, protocol.CreatePackRequest{ID: "demo", Name: "Demo"}); err != nil {
+		t.Fatalf("CreatePack(demo): %v", err)
+	}
+	demoVP, err := loader.GetVoicePack(ctx, "demo", false)
+	if err != nil || demoVP.ReadOnly {
+		t.Fatalf("expected writable voice pack for demo, got %+v err=%v", demoVP, err)
+	}
+	if _, err := loader.SaveVoicePackScripts(ctx, "demo", protocol.UpdateVoicePackRequest{}); err != nil {
+		t.Fatalf("expected SaveVoicePackScripts on demo to succeed, got %v", err)
 	}
 }
 

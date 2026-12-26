@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"muxiaokui-companion/internal/fsutil"
-	"muxiaokui-companion/internal/live2d"
 	"muxiaokui-companion/internal/protocol"
 )
 
@@ -23,9 +22,34 @@ func (s *Service) EnsureFactorySeedApplied(ctx context.Context, seedZipPath stri
 	if applied, ok, err := s.settings.GetSetting(ctx, settingKeyFactorySeeded); err == nil && ok && strings.TrimSpace(applied) == "1" {
 		return false, nil
 	}
-	// Protect any already-configured database (such as the creator's working repo) from being overwritten.
+	// Protect any already-configured database or populated asset directory from being overwritten.
 	for _, existingKey := range []string{"active_live2d_id", "active_pack_id", "live2d_display_prefs_json", "pet_interaction_rules_json"} {
 		if val, ok, err := s.settings.GetSetting(ctx, existingKey); err == nil && ok && strings.TrimSpace(val) != "" {
+			_ = s.settings.SetSetting(ctx, settingKeyFactorySeeded, "1")
+			return false, nil
+		}
+	}
+	type settingPrefixLister interface {
+		ListSettingsByPrefix(ctx context.Context, prefix string) (map[string]string, error)
+	}
+	if lister, ok := s.settings.(settingPrefixLister); ok {
+		if scopedRules, err := lister.ListSettingsByPrefix(ctx, "pet_interaction_rules_json:"); err == nil {
+			for _, val := range scopedRules {
+				if strings.TrimSpace(val) != "" {
+					_ = s.settings.SetSetting(ctx, settingKeyFactorySeeded, "1")
+					return false, nil
+				}
+			}
+		}
+	}
+	if s.live2d != nil {
+		if models, err := s.live2d.ListModels(ctx); err == nil && len(models.Items) > 0 {
+			_ = s.settings.SetSetting(ctx, settingKeyFactorySeeded, "1")
+			return false, nil
+		}
+	}
+	if s.packs != nil {
+		if packs, err := s.packs.ListPacks(ctx); err == nil && len(packs.Items) > 0 {
 			_ = s.settings.SetSetting(ctx, settingKeyFactorySeeded, "1")
 			return false, nil
 		}
@@ -35,10 +59,8 @@ func (s *Service) EnsureFactorySeedApplied(ctx context.Context, seedZipPath stri
 		return false, nil
 	}
 	res, err := s.ImportBundle(ctx, seedZipPath, ImportOptions{
-		OverwriteExisting:   true,
-		AllowBuiltinTarget:  true,
-		Activate:            true,
-		PreserveBuiltinFlag: true,
+		OverwriteExisting: true,
+		Activate:          true,
 	})
 	if err != nil {
 		return false, fmt.Errorf("apply factory seed bundle %s: %w", seedZipPath, err)
@@ -52,24 +74,21 @@ func (s *Service) EnsureFactorySeedApplied(ctx context.Context, seedZipPath stri
 
 // ExportFactorySeed writes a clean self-contained factory seed ZIP using the currently active Live2D model,
 // active voice pack, and persona markdown (containing zero chat logs, memories, or API credentials).
-func (s *Service) ExportFactorySeed(ctx context.Context, outZipPath string, fallbackPersonaName, fallbackPersonaContent string) (protocol.BundleManifest, error) {
+func (s *Service) ExportFactorySeed(ctx context.Context, outZipPath string) (protocol.BundleManifest, error) {
 	if err := os.MkdirAll(filepath.Dir(outZipPath), 0o755); err != nil {
 		return protocol.BundleManifest{}, err
 	}
-	activeModelID := live2d.DefaultModelID
+	activeModelID := ""
 	if s.live2d != nil {
 		activeModelID = s.live2d.EffectiveActiveModelID(ctx)
-		if activeModelID == "" {
-			activeModelID = live2d.DefaultModelID
-		}
 	}
 	activePackID := ""
 	if s.packs != nil {
 		activePackID = s.packs.ActivePackID(ctx)
 	}
 
-	personaName := strings.TrimSpace(fallbackPersonaName)
-	personaContent := strings.TrimSpace(fallbackPersonaContent)
+	personaName := ""
+	personaContent := ""
 	if s.personas != nil {
 		list := s.personas.ListPersonas(ctx)
 		for _, c := range list.Cards {
@@ -83,9 +102,6 @@ func (s *Service) ExportFactorySeed(ctx context.Context, outZipPath string, fall
 			personaName = list.Cards[0].Name
 			personaContent = list.Cards[0].Content
 		}
-	}
-	if personaName == "" {
-		personaName = protocol.DSHDefaultPersonaName
 	}
 
 	seedStage, mkErr := os.MkdirTemp("", "muxiaokui-seed-export-")
@@ -142,7 +158,7 @@ func (s *Service) ExportFactorySeed(ctx context.Context, outZipPath string, fall
 		}
 	}
 	_ = zr.Close()
-	if personaContent != "" {
+	if personaName != "" && personaContent != "" {
 		raw, err := json.MarshalIndent(personaPayload{Name: personaName, Content: personaContent}, "", "  ")
 		if err != nil {
 			_ = zw.Close()

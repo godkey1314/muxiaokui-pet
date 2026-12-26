@@ -71,7 +71,7 @@ export function useLive2DCharacterData({
 	const selectedCharacterId = selectedModel?.id ?? "";
 	const charApi = useMemo(() => api.forCharacter(selectedCharacterId), [api, selectedCharacterId]);
 	const activeModelName = useMemo(
-		() => models.find((m) => m.id === activeModelId)?.name ?? "默认形象",
+		() => models.find((m) => m.id === activeModelId)?.name ?? "未启用",
 		[models, activeModelId],
 	);
 

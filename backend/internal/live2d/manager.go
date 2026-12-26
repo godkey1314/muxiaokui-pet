@@ -16,8 +16,7 @@ import (
 )
 
 const (
-	DefaultModelID         = "muxiaokui"
-	PrivateModelPrefix     = "local-"
+	privateModelPrefix     = "local-"
 	settingActiveLive2DID  = "active_live2d_id"
 	settingDisplayPrefsKey = "live2d_display_prefs_json"
 	inspectCacheTTL        = 30 * time.Second
@@ -44,7 +43,6 @@ var (
 	ErrInvalidModelID      = errors.New("invalid live2d model id")
 	ErrModelNotFound       = errors.New("live2d model not found")
 	ErrModelAlreadyExists  = errors.New("live2d model already exists")
-	ErrBuiltinReadOnly     = errors.New("built-in live2d model is read-only")
 	ErrInvalidArchive      = errors.New("invalid or unsafe live2d zip archive")
 	ErrArchiveTooLarge     = errors.New("live2d archive exceeds size limit")
 	ErrInvalidFilePath     = errors.New("invalid live2d file path")
@@ -108,18 +106,7 @@ func (m *Manager) RootDir() string {
 func (m *Manager) ValidateModelID(id string) error {
 	clean := strings.TrimSpace(id)
 	if !isValidModelID(clean) {
-		return fmt.Errorf("%w: 模型标识仅支持小写字母、数字、短横线与下划线（1~64 字符）", ErrInvalidModelID)
-	}
-	return nil
-}
-
-func (m *Manager) ValidateWritableModelID(id string) error {
-	clean := strings.TrimSpace(id)
-	if strings.EqualFold(clean, DefaultModelID) {
-		return fmt.Errorf("%w: 内置默认模型 %s 受保护只读，请导入自定义模型", ErrBuiltinReadOnly, DefaultModelID)
-	}
-	if !isValidPrivateModelID(clean) {
-		return fmt.Errorf("%w: 自定义 Live2D 模型 ID 必须以 %s 开头且仅含小写字母/数字/短横线/下划线", ErrInvalidModelID, PrivateModelPrefix)
+		return fmt.Errorf("%w: 模型标识须以小写字母或数字开头，仅支持小写字母、数字、短横线与下划线（1~64 字符）", ErrInvalidModelID)
 	}
 	return nil
 }
@@ -143,7 +130,7 @@ func (m *Manager) ActiveModelID(ctx context.Context) string {
 }
 
 // EffectiveActiveModelID resolves the currently usable active Live2D model ID using the same fallback
-// rules as GetActiveModelView (falling back to muxiaokui or the first valid model when the stored ID is missing).
+// rules as GetActiveModelView (falling back to the first valid model when the stored ID is missing).
 func (m *Manager) EffectiveActiveModelID(ctx context.Context) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -251,11 +238,6 @@ func (m *Manager) UpdateModel(ctx context.Context, modelID string, req protocol.
 	if err := m.ValidateModelID(id); err != nil {
 		return protocol.Live2DModelView{}, err
 	}
-	isBuiltin := strings.EqualFold(id, DefaultModelID)
-
-	if isBuiltin && (req.Name != nil || req.Description != nil) {
-		return protocol.Live2DModelView{}, fmt.Errorf("%w: 内置默认模型 %s 仅允许调整缩放与位置，不支持修改名称或简介", ErrBuiltinReadOnly, DefaultModelID)
-	}
 	if req.Name != nil {
 		trimmed := strings.TrimSpace(*req.Name)
 		if trimmed == "" || utf8.RuneCountInString(trimmed) > maxNameRunes {
@@ -285,7 +267,7 @@ func (m *Manager) UpdateModel(ctx context.Context, modelID string, req protocol.
 		return protocol.Live2DModelView{}, fmt.Errorf("%w: %s", ErrModelNotFound, id)
 	}
 
-	if !isBuiltin && (req.Name != nil || req.Description != nil) {
+	if req.Name != nil || req.Description != nil {
 		meta := readModelMeta(modelDir, id, inspected.entryRel)
 		if req.Name != nil {
 			meta.Name = strings.TrimSpace(*req.Name)
@@ -337,7 +319,7 @@ func (m *Manager) ValidatePreviewDisplay(ctx context.Context, modelID string, di
 
 func (m *Manager) DeleteModel(ctx context.Context, modelID string) (protocol.Live2DDeleteResponse, error) {
 	id := strings.TrimSpace(modelID)
-	if err := m.ValidateWritableModelID(id); err != nil {
+	if err := m.ValidateModelID(id); err != nil {
 		return protocol.Live2DDeleteResponse{}, err
 	}
 
@@ -388,6 +370,8 @@ func (m *Manager) DeleteModel(ctx context.Context, modelID string) (protocol.Liv
 			m.mu.Unlock()
 			return protocol.Live2DDeleteResponse{}, fmt.Errorf("persist fallback active live2d id: %w", err)
 		}
+	} else {
+		nextActive = m.resolveEffectiveActiveIDLocked(ctx)
 	}
 	shouldCleanStage = true
 

@@ -15,20 +15,20 @@ import (
 	"muxiaokui-companion/internal/protocol"
 )
 
-// ImportPackZip securely unpacks, validates, and atomically installs a character pack .zip as a private local-* pack.
+// ImportPackZip securely unpacks, validates, and atomically installs a character pack .zip.
 func (l *Loader) ImportPackZip(ctx context.Context, zipPath, requestedID string) (protocol.CharacterPackView, error) {
 	return l.ImportPackZipWithOptions(ctx, zipPath, requestedID, false)
 }
 
 // ImportPackZipWithOptions securely unpacks, validates, and atomically installs a character pack .zip.
-// When overwriteExisting is true and requestedID names an existing private local-* pack, the old directory
+// When overwriteExisting is true and requestedID names an existing pack, the old directory
 // is atomically swapped via a same-volume staging backup with rollback on rename failure.
 func (l *Loader) ImportPackZipWithOptions(ctx context.Context, zipPath, requestedID string, overwriteExisting bool) (protocol.CharacterPackView, error) {
 	if err := ctx.Err(); err != nil {
 		return protocol.CharacterPackView{}, err
 	}
 	if reqID := strings.TrimSpace(requestedID); reqID != "" {
-		if err := l.ValidateWritablePackID(reqID); err != nil {
+		if err := l.ValidatePackID(reqID); err != nil {
 			return protocol.CharacterPackView{}, err
 		}
 	}
@@ -368,20 +368,22 @@ func (l *Loader) resolveImportTargetIDLocked(requestedID, manifestID string, ove
 		return reqID, nil
 	}
 
-	baseSlug := sanitizeSlug(strings.TrimPrefix(strings.TrimSpace(manifestID), PrivatePackPrefix))
-	if baseSlug == "" {
-		baseSlug = "imported"
+	baseID := strings.TrimSpace(manifestID)
+	if !isValidPackID(baseID) {
+		baseID = sanitizeSlug(baseID)
 	}
-	baseID := PrivatePackPrefix + baseSlug
+	if baseID == "" || !isValidPackID(baseID) {
+		baseID = "pack"
+	}
 	if len(baseID) > 56 {
-		baseID = baseID[:56]
+		baseID = strings.TrimRight(baseID[:56], "-_")
 	}
 	for i := 0; i < 100; i++ {
 		candidate := baseID
 		if i > 0 {
 			candidate = fmt.Sprintf("%s-%d", baseID, i+1)
 		}
-		if !isValidPrivatePackID(candidate) {
+		if !isValidPackID(candidate) {
 			continue
 		}
 		targetDir, err := safeJoin(l.packsDir, candidate)
@@ -392,5 +394,5 @@ func (l *Loader) resolveImportTargetIDLocked(requestedID, manifestID string, ove
 			return candidate, nil
 		}
 	}
-	return "", fmt.Errorf("%w: 无法分配不冲突的私有角色包 ID", ErrPackAlreadyExists)
+	return "", fmt.Errorf("%w: 无法分配不冲突的角色包 ID", ErrPackAlreadyExists)
 }

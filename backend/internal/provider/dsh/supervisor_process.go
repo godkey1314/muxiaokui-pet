@@ -339,7 +339,6 @@ func (s *Supervisor) superviseProcess(
 	s.restartCount = 0
 	ev := s.notifier.Prepare("ready", "")
 	// Register background post-ready tasks under s.mu + s.wg before releasing lock so Shutdown drains them cleanly.
-	s.wg.Add(1)
 	if onReady != nil {
 		s.wg.Add(1)
 	}
@@ -347,15 +346,6 @@ func (s *Supervisor) superviseProcess(
 
 	ev.Emit()
 	s.logger.Info("isolated dsh ready", "gen", gen, "profile", protocol.DSHCompanionProfileName)
-	// Seed default Mu Xiaokui persona asynchronously after marking ready so cold start is never delayed by settings RPC.
-	go func() {
-		defer s.wg.Done()
-		seedCtx, seedCancel := context.WithTimeout(procCtx, 8*time.Second)
-		defer seedCancel()
-		if seedErr := client.EnsureDefaultPersona(seedCtx); seedErr != nil && procCtx.Err() == nil {
-			s.logger.Warn("seed default Mu Xiaokui persona skipped", "gen", gen, "error", redactSensitiveURL(seedErr.Error()))
-		}
-	}()
 	if onReady != nil {
 		go func() {
 			defer s.wg.Done()

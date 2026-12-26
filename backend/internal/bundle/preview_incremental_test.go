@@ -804,38 +804,588 @@ func TestLegacyPackPreviewAndIncrementalMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("legacy incremental on fresh env: %v", err)
 	}
-	if resFresh.DetectedFormat != "legacy-pack" || resFresh.VoicePack == nil || !strings.HasPrefix(resFresh.VoicePack.ID, pack.PrivatePackPrefix) {
+	if resFresh.DetectedFormat != "legacy-pack" || resFresh.VoicePack == nil || resFresh.VoicePack.ID == "" {
 		t.Fatalf("expected new pack import on fresh env, got %+v", resFresh)
 	}
 }
 
-func TestPreviewBuiltinModelAndIncrementalReject(t *testing.T) {
+func TestPreviewAndUpdateMuxiaokuiModelUniformly(t *testing.T) {
 	ctx := context.Background()
 	src := newTestBundleEnv(t, false, false)
-	seedMinimalLive2DModel(t, filepath.Join(src.root, "live2d"), live2d.DefaultModelID, "默认沐小葵")
-	zipPath, _ := exportBundleZipFile(t, src.svc, protocol.BundleExportRequest{Live2DModelID: live2d.DefaultModelID, ArchiveName: "builtin"})
+	seedMinimalLive2DModel(t, filepath.Join(src.root, "live2d"), "muxiaokui", "沐小葵新版")
+	srcAssets, err := src.petAssets.ForCharacter("muxiaokui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srcAssets.CreateItem(ctx, petassets.CreateItemInput{
+		ID: "snack_candy", Name: "桂花糖", Category: "food",
+		Frames: []petassets.UploadedFrame{{OrigFilename: "candy.png", Data: makeBundleTestPNG(t)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	zipPath, _ := exportBundleZipFile(t, src.svc, protocol.BundleExportRequest{Live2DModelID: "muxiaokui", ArchiveName: "muxiaokui"})
 
 	dst := newTestBundleEnv(t, false, false)
-	seedMinimalLive2DModel(t, filepath.Join(dst.root, "live2d"), live2d.DefaultModelID, "默认沐小葵")
+	seedMinimalLive2DModel(t, filepath.Join(dst.root, "live2d"), "muxiaokui", "沐小葵旧版")
 	pv, err := dst.svc.PreviewBundle(ctx, zipPath)
 	if err != nil {
-		t.Fatalf("PreviewBundle builtin: %v", err)
+		t.Fatalf("PreviewBundle muxiaokui: %v", err)
 	}
-	if pv.Live2D == nil || !pv.Live2D.Exists || !pv.Live2D.Builtin {
-		t.Fatalf("expected builtin target flagged in preview, got %+v", pv.Live2D)
+	if pv.Live2D == nil || pv.Live2D.ID != "muxiaokui" || !pv.Live2D.Exists || pv.Live2D.Builtin {
+		t.Fatalf("expected muxiaokui previewed uniformly with builtin=false, got %+v", pv.Live2D)
 	}
-	if len(pv.Live2D.Items)+len(pv.Live2D.Rules)+len(pv.Live2D.Bindings) != 0 || pv.Live2D.ModelChanged {
-		t.Fatalf("builtin preview must not expose incremental diffs, got %+v", pv.Live2D)
+	if !pv.Live2D.ModelChanged || !reflect.DeepEqual(entryIDs(pv.Live2D.Items), []string{"snack_candy"}) {
+		t.Fatalf("expected incremental diffs exposed for muxiaokui, got %+v", pv.Live2D)
 	}
-	if _, err := dst.svc.ImportBundleIncremental(ctx, zipPath, IncrementalImportOptions{}); !errors.Is(err, ErrInvalidBundle) || !strings.Contains(err.Error(), "内置模型") {
-		t.Fatalf("expected incremental import against builtin model rejected, got %v", err)
-	}
-	res, err := dst.svc.ImportBundle(ctx, zipPath, ImportOptions{OverwriteExisting: true})
+	incRes, err := dst.svc.ImportBundleIncremental(ctx, zipPath, IncrementalImportOptions{
+		Selection: &protocol.BundleSelection{Model: true, Items: []string{"snack_candy"}},
+	})
 	if err != nil {
-		t.Fatalf("overwrite builtin bundle should import as new private model: %v", err)
+		t.Fatalf("incremental import into existing muxiaokui should succeed: %v", err)
 	}
-	if res.Live2D == nil || res.Live2D.Builtin || !strings.HasPrefix(res.Live2D.ID, live2d.PrivateModelPrefix) {
-		t.Fatalf("expected overwrite to create a new private model copy, got %+v", res.Live2D)
+	if incRes.Live2D == nil || incRes.Live2D.ID != "muxiaokui" || incRes.Live2D.Builtin || incRes.Live2D.Name != "沐小葵新版" {
+		t.Fatalf("unexpected incremental result on muxiaokui: %+v", incRes.Live2D)
+	}
+	owRes, err := dst.svc.ImportBundle(ctx, zipPath, ImportOptions{OverwriteExisting: true})
+	if err != nil {
+		t.Fatalf("overwrite existing muxiaokui should succeed: %v", err)
+	}
+	if owRes.Live2D == nil || owRes.Live2D.ID != "muxiaokui" || owRes.Live2D.Builtin {
+		t.Fatalf("expected overwrite to replace muxiaokui in place, got %+v", owRes.Live2D)
+	}
+	listAfter, err := dst.live2d.ListModels(ctx)
+	if err != nil || len(listAfter.Items) != 1 || listAfter.Items[0].ID != "muxiaokui" {
+		t.Fatalf("expected single muxiaokui model after overwrite, got %+v err=%v", listAfter.Items, err)
+	}
+}
+
+func TestDefaultBundleImportIntoEmptyLibraryAndIncrementalUpdates(t *testing.T) {
+	ctx := context.Background()
+	src := newTestBundleEnv(t, true, true)
+	seedMinimalLive2DModel(t, filepath.Join(src.root, "live2d"), "muxiaokui", "沐小葵 · 少主坐姿")
+	// Use CRLF live2d-meta.json with id="muxiaokui" matching real Windows-exported default-bundle.zip.
+	crlfMeta := "{\r\n  \"id\": \"muxiaokui\",\r\n  \"name\": \"沐小葵 · 少主坐姿\",\r\n  \"description\": \"角色简介\",\r\n  \"entryFile\": \"char.model3.json\"\r\n}\r\n"
+	if err := os.WriteFile(filepath.Join(src.root, "live2d", "muxiaokui", "live2d-meta.json"), []byte(crlfMeta), 0o644); err != nil {
+		t.Fatalf("write crlf meta: %v", err)
+	}
+	if err := src.live2d.SetDisplayPref(ctx, "muxiaokui", protocol.Live2DDisplayConfig{Scale: 0.35}); err != nil {
+		t.Fatalf("SetDisplayPref: %v", err)
+	}
+	if _, err := src.live2d.UpdateModelLabels(ctx, "muxiaokui", protocol.UpdateLive2DLabelsRequest{
+		Expressions: map[string]string{"happy": "开心微笑"},
+	}); err != nil {
+		t.Fatalf("UpdateModelLabels: %v", err)
+	}
+	srcAssets, err := src.petAssets.ForCharacter("muxiaokui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srcAssets.CreateItem(ctx, petassets.CreateItemInput{
+		ID: "snack_bun", Name: "肉包子", Category: "food",
+		Frames: []petassets.UploadedFrame{{OrigFilename: "bun.png", Data: makeBundleTestPNG(t)}},
+	}); err != nil {
+		t.Fatalf("CreateItem: %v", err)
+	}
+	if _, err := srcAssets.CreateAnimation(ctx, petassets.CreateAnimationInput{
+		ID: "pose_cheer", Name: "开心欢呼", Kind: "pose_override",
+		Frames: []petassets.UploadedFrame{{OrigFilename: "cheer.png", Data: makeBundleTestPNG(t)}},
+	}); err != nil {
+		t.Fatalf("CreateAnimation: %v", err)
+	}
+	if _, err := srcAssets.SaveRules(ctx, protocol.UpdatePetRulesRequest{
+		Rules: []protocol.PetInteractionRule{{
+			ID: "poke_happy", Name: "戳戳开心", Enabled: true, CooldownMS: 1000, Weight: 10,
+			Triggers: []protocol.PetRuleTrigger{{Type: "poke"}},
+			Steps:    []protocol.PetRuleStep{{DurationMS: 1000, PerformanceID: "pose_cheer", BubbleText: "嘻嘻"}},
+		}},
+	}); err != nil {
+		t.Fatalf("SaveRules: %v", err)
+	}
+	seedMinimalPack(t, filepath.Join(src.root, "packs"), "local-muxiaokui", "沐小葵")
+	if _, err := src.packs.SaveVoicePackScripts(ctx, "local-muxiaokui", protocol.UpdateVoicePackRequest{
+		Slots: []protocol.VoicePackSlotInput{{
+			Slot: "greet", Label: "打招呼",
+			Lines: []protocol.VoicePackLineInput{{ID: "greet_01", Text: "少主来啦"}},
+		}},
+	}); err != nil {
+		t.Fatalf("SaveVoicePackScripts: %v", err)
+	}
+	tplZip, err := minigame.BuildTemplateZip()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.minigames.ImportZip(ctx, bytes.NewReader(tplZip), int64(len(tplZip)), "local-demo-game", "muxiaokui", false); err != nil {
+		t.Fatalf("ImportZip minigame: %v", err)
+	}
+	if err := src.minigames.ImportCharacterBindingsJSON(ctx, "muxiaokui", []byte(`{
+		"local-demo-game": {
+			"globalThrottleMs": 4000,
+			"bindings": [{"eventKey": "round_start", "enabled": true, "mode": "rule", "ruleId": "poke_happy"}]
+		}
+	}`)); err != nil {
+		t.Fatalf("ImportCharacterBindingsJSON: %v", err)
+	}
+	src.personas.cards = []protocol.DSHPersonaCardView{{Name: "沐小葵", Content: "# 沐小葵", Active: true}}
+
+	zipV1, _ := exportBundleZipFile(t, src.svc, protocol.BundleExportRequest{
+		Live2DModelID: "muxiaokui",
+		VoicePackID:   "local-muxiaokui",
+		PersonaName:   "沐小葵",
+		MinigameIDs:   []string{"local-demo-game"},
+		ArchiveName:   "default-bundle-v1",
+	})
+
+	// 1. Clean open-source receiver (no live2d models on disk, DSH not installed).
+	dst := newTestBundleEnv(t, false, false)
+	pv1, err := dst.svc.PreviewBundle(ctx, zipV1)
+	if err != nil {
+		t.Fatalf("PreviewBundle v1 on empty env: %v", err)
+	}
+	if pv1.Live2D == nil || pv1.Live2D.ID != "muxiaokui" || pv1.Live2D.Exists || pv1.Live2D.Builtin {
+		t.Fatalf("expected empty env to preview bundle directly as muxiaokui (exists=false, builtin=false), got %+v", pv1.Live2D)
+	}
+
+	// 2. First incremental import with Activate=true succeeds and installs everything directly under muxiaokui.
+	res1, err := dst.svc.ImportBundleIncremental(ctx, zipV1, IncrementalImportOptions{
+		ImportOptions: ImportOptions{Activate: true},
+	})
+	if err != nil {
+		t.Fatalf("ImportBundleIncremental default bundle on empty env: %v", err)
+	}
+	if res1.Live2D == nil || res1.Live2D.ID != "muxiaokui" || res1.Live2D.Builtin || res1.Live2D.Display.Scale != 0.35 || res1.Live2D.Labels.Expressions["happy"] != "开心微笑" {
+		t.Fatalf("unexpected imported live2d: %+v", res1.Live2D)
+	}
+	if res1.VoicePack == nil || res1.VoicePack.ID != "local-muxiaokui" || dst.packs.ActivePackID(ctx) != "local-muxiaokui" {
+		t.Fatalf("expected voice pack local-muxiaokui imported and activated, res=%+v active=%q", res1.VoicePack, dst.packs.ActivePackID(ctx))
+	}
+	if !res1.PersonaStaged || res1.PersonaName != "沐小葵" {
+		t.Fatalf("expected DSH persona staged on non-DSH env, got %+v", res1)
+	}
+	dstAssets, err := dst.petAssets.ForCharacter("muxiaokui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemsAfterImp, itemsErr := dstAssets.ListItems(ctx)
+	if itemsErr != nil || len(itemsAfterImp.Items) != 1 || itemsAfterImp.Items[0].ID != "snack_bun" || itemsAfterImp.Items[0].Builtin {
+		t.Fatalf("expected editable snack_bun under muxiaokui, got %+v err=%v", itemsAfterImp.Items, itemsErr)
+	}
+
+	// 3. Re-preview identical default-bundle.zip: zero false diffs (CRLF normalized).
+	pv2, err := dst.svc.PreviewBundle(ctx, zipV1)
+	if err != nil {
+		t.Fatalf("re-preview v1: %v", err)
+	}
+	if pv2.Live2D == nil || pv2.Live2D.ID != "muxiaokui" || !pv2.Live2D.Exists || pv2.Live2D.Builtin || pv2.Live2D.ModelChanged {
+		t.Fatalf("identical default bundle must match muxiaokui with modelChanged=false, got %+v", pv2.Live2D)
+	}
+	if len(pv2.Live2D.Items)+len(pv2.Live2D.Animations)+len(pv2.Live2D.Rules)+len(pv2.Live2D.Bindings) != 0 {
+		t.Fatalf("expected empty asset/binding diff on identical default bundle, got %+v", pv2.Live2D)
+	}
+	if pv2.VoicePack == nil || !pv2.VoicePack.Exists || len(pv2.VoicePack.Groups)+len(pv2.VoicePack.Slots)+len(pv2.VoicePack.Lines) != 0 {
+		t.Fatalf("expected empty voice pack diff on identical default bundle, got %+v", pv2.VoicePack)
+	}
+
+	// 4. Add receiver local-only rule, update source muxiaokui to v2, and incrementally merge into muxiaokui.
+	dstRules, rulesErr := dstAssets.ListRules(ctx)
+	if rulesErr != nil {
+		t.Fatalf("ListRules: %v", rulesErr)
+	}
+	dstRules.Rules = append(dstRules.Rules, protocol.PetInteractionRule{
+		ID: "user_custom_rule", Name: "用户自建规则", Enabled: true, CooldownMS: 1000, Weight: 20,
+		Triggers: []protocol.PetRuleTrigger{{Type: "poke"}},
+		Steps:    []protocol.PetRuleStep{{DurationMS: 1000, BubbleText: "自定义"}},
+	})
+	if _, err := dstAssets.SaveRules(ctx, protocol.UpdatePetRulesRequest{StateVars: dstRules.StateVars, Rules: dstRules.Rules}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srcAssets.CreateItem(ctx, petassets.CreateItemInput{
+		ID: "snack_tea", Name: "桂花茶", Category: "food",
+		Frames: []petassets.UploadedFrame{{OrigFilename: "tea.png", Data: makeBundleTestPNGColor(t, 40, 180, 90)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	zipV2, _ := exportBundleZipFile(t, src.svc, protocol.BundleExportRequest{
+		Live2DModelID: "muxiaokui",
+		VoicePackID:   "local-muxiaokui",
+		ArchiveName:   "default-bundle-v2",
+	})
+	pvV2, err := dst.svc.PreviewBundle(ctx, zipV2)
+	if err != nil {
+		t.Fatalf("preview v2: %v", err)
+	}
+	if pvV2.Live2D == nil || !pvV2.Live2D.Exists || pvV2.Live2D.ModelChanged || !reflect.DeepEqual(entryIDs(pvV2.Live2D.Items), []string{"snack_tea"}) {
+		t.Fatalf("expected only snack_tea diff against muxiaokui, got %+v", pvV2.Live2D)
+	}
+	resV2, err := dst.svc.ImportBundleIncremental(ctx, zipV2, IncrementalImportOptions{
+		Selection: &protocol.BundleSelection{Items: []string{"snack_tea"}},
+	})
+	if err != nil {
+		t.Fatalf("incremental v2 into muxiaokui: %v", err)
+	}
+	if resV2.Applied == nil || !reflect.DeepEqual(resV2.Applied.Items, []string{"snack_tea"}) {
+		t.Fatalf("unexpected v2 applied summary: %+v", resV2.Applied)
+	}
+	afterRules, afterRulesErr := dstAssets.ListRules(ctx)
+	if afterRulesErr != nil {
+		t.Fatalf("ListRules after v2: %v", afterRulesErr)
+	}
+	foundCustom := false
+	for _, r := range afterRules.Rules {
+		if r.ID == "user_custom_rule" {
+			foundCustom = true
+		}
+	}
+	if !foundCustom {
+		t.Fatalf("incremental v2 must preserve user_custom_rule, got %+v", afterRules.Rules)
+	}
+
+	// 5. Overwrite mode replaces muxiaokui cleanly without creating duplicate models.
+	owRes, err := dst.svc.ImportBundle(ctx, zipV2, ImportOptions{OverwriteExisting: true})
+	if err != nil {
+		t.Fatalf("overwrite v2 on muxiaokui: %v", err)
+	}
+	if owRes.Live2D == nil || owRes.Live2D.ID != "muxiaokui" {
+		t.Fatalf("expected overwrite to keep muxiaokui, got %+v", owRes.Live2D)
+	}
+	modelsList, err := dst.live2d.ListModels(ctx)
+	if err != nil || len(modelsList.Items) != 1 || modelsList.Items[0].ID != "muxiaokui" {
+		t.Fatalf("expected single muxiaokui model after overwrite, got %+v err=%v", modelsList.Items, err)
+	}
+
+	// 6. Malformed or Windows-reserved RequestedLive2DID must fail BEFORE mutating voice pack.
+	guardDst := newTestBundleEnv(t, false, false)
+	seedMinimalPack(t, filepath.Join(guardDst.root, "packs"), "local-muxiaokui", "本机已有音色")
+	if _, err := guardDst.packs.SaveVoicePackScripts(ctx, "local-muxiaokui", protocol.UpdateVoicePackRequest{
+		Slots: []protocol.VoicePackSlotInput{{Slot: "local_slot", Label: "本机槽", Lines: []protocol.VoicePackLineInput{{ID: "l1", Text: "原始"}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, badID := range []string{"con", "-leading-dash"} {
+		if _, err := guardDst.svc.ImportBundleIncremental(ctx, zipV2, IncrementalImportOptions{
+			ImportOptions: ImportOptions{RequestedLive2DID: badID},
+		}); !errors.Is(err, live2d.ErrInvalidModelID) {
+			t.Fatalf("expected ErrInvalidModelID for requested ID %q, got %v", badID, err)
+		}
+	}
+	vpCheck, err := guardDst.packs.GetVoicePack(ctx, "local-muxiaokui", false)
+	if err != nil || len(vpCheck.Slots) != 1 || vpCheck.Slots[0].Slot != "local_slot" {
+		t.Fatalf("rejected invalid target ID must not mutate existing voice pack, got %+v err=%v", vpCheck.Slots, err)
+	}
+
+	// 7. Mid-import failure rolls back newly created muxiaokui model, root pet-assets, voice pack, and minigame cleanly.
+	rbDst := newTestBundleEnv(t, true, true)
+	rbDst.personas.applyErr = errors.New("boom persona")
+	if _, err := rbDst.svc.ImportBundleIncremental(ctx, zipV1, IncrementalImportOptions{}); err == nil || !strings.Contains(err.Error(), "boom persona") {
+		t.Fatalf("expected persona error, got %v", err)
+	}
+	modelsAfterRB, modelsRBErr := rbDst.live2d.ListModels(ctx)
+	if modelsRBErr != nil || len(modelsAfterRB.Items) != 0 {
+		t.Fatalf("expected muxiaokui rolled back, got %+v err=%v", modelsAfterRB.Items, modelsRBErr)
+	}
+	rbAssets, err := rbDst.petAssets.ForCharacter("muxiaokui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rbItems, rbItemsErr := rbAssets.ListItems(ctx)
+	if rbItemsErr != nil || len(rbItems.Items) != 0 {
+		t.Fatalf("expected muxiaokui pet-assets rolled back, got %+v err=%v", rbItems.Items, rbItemsErr)
+	}
+	packsAfterRB, packsRBErr := rbDst.packs.ListPacks(ctx)
+	if packsRBErr != nil || len(packsAfterRB.Items) != 0 {
+		t.Fatalf("expected local-muxiaokui pack rolled back, got %+v err=%v", packsAfterRB.Items, packsRBErr)
+	}
+	if _, _, mgExists, mgErr := rbDst.minigames.DescribeLocalGame(ctx, "local-demo-game"); mgErr != nil || mgExists {
+		t.Fatalf("expected local-demo-game rolled back, exists=%v err=%v", mgExists, mgErr)
+	}
+}
+
+func TestBundleValidationEdgeCasesMetaFallbackAndPerDomainAutoActivate(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Source model WITHOUT live2d-meta.json: Export -> Import -> Re-preview reports ModelChanged=false.
+	noMetaSrc := newTestBundleEnv(t, false, false)
+	seedMinimalLive2DModel(t, filepath.Join(noMetaSrc.root, "live2d"), "muxiaokui", "无Meta源")
+	if err := os.Remove(filepath.Join(noMetaSrc.root, "live2d", "muxiaokui", "live2d-meta.json")); err != nil {
+		t.Fatalf("remove live2d-meta.json: %v", err)
+	}
+	noMetaZip, _ := exportBundleZipFile(t, noMetaSrc.svc, protocol.BundleExportRequest{
+		Live2DModelID: "muxiaokui",
+		ArchiveName:   "no-meta",
+	})
+	noMetaDst := newTestBundleEnv(t, false, false)
+	if _, err := noMetaDst.svc.ImportBundleIncremental(ctx, noMetaZip, IncrementalImportOptions{}); err != nil {
+		t.Fatalf("import no-meta bundle: %v", err)
+	}
+	pvNoMeta, err := noMetaDst.svc.PreviewBundle(ctx, noMetaZip)
+	if err != nil {
+		t.Fatalf("re-preview no-meta bundle: %v", err)
+	}
+	if pvNoMeta.Live2D == nil || !pvNoMeta.Live2D.Exists || pvNoMeta.Live2D.ModelChanged {
+		t.Fatalf("expected no-meta exported bundle to re-preview with modelChanged=false, got %+v", pvNoMeta.Live2D)
+	}
+
+	// 2. Bundle with malformed manifest.Live2D.ID ("local-BAD!ID"): rejected by BOTH Preview and
+	// ImportBundleIncremental BEFORE mutating an existing local voice pack.
+	src := newTestBundleEnv(t, true, true)
+	seedMinimalLive2DModel(t, filepath.Join(src.root, "live2d"), "local-ok", "正常角色")
+	seedMinimalPack(t, filepath.Join(src.root, "packs"), "local-vp", "源语音包")
+	if _, err := src.packs.SaveVoicePackScripts(ctx, "local-vp", protocol.UpdateVoicePackRequest{
+		Slots: []protocol.VoicePackSlotInput{{Slot: "new_slot", Label: "新增槽", Lines: []protocol.VoicePackLineInput{{ID: "n1", Text: "新"}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	goodZip, _ := exportBundleZipFile(t, src.svc, protocol.BundleExportRequest{
+		Live2DModelID: "local-ok",
+		VoicePackID:   "local-vp",
+		ArchiveName:   "malformed-base",
+	})
+	rewriteManifest := func(srcZip, dstZip string, mutate func(m *protocol.BundleManifest) bool) {
+		t.Helper()
+		zr, rErr := zip.OpenReader(srcZip)
+		if rErr != nil {
+			t.Fatal(rErr)
+		}
+		defer zr.Close()
+		out, cErr := os.Create(dstZip)
+		if cErr != nil {
+			t.Fatal(cErr)
+		}
+		zw := zip.NewWriter(out)
+		for _, f := range zr.File {
+			if f.FileInfo().IsDir() {
+				continue
+			}
+			rc, oErr := f.Open()
+			if oErr != nil {
+				t.Fatal(oErr)
+			}
+			data, dErr := io.ReadAll(rc)
+			_ = rc.Close()
+			if dErr != nil {
+				t.Fatal(dErr)
+			}
+			if f.Name == manifestFileName {
+				var m protocol.BundleManifest
+				if err := json.Unmarshal(data, &m); err != nil {
+					t.Fatal(err)
+				}
+				if !mutate(&m) {
+					continue
+				}
+				raw, mErr := json.Marshal(&m)
+				if mErr != nil {
+					t.Fatal(mErr)
+				}
+				data = append(raw, '\n')
+			}
+			if err := writeZipBytes(zw, f.Name, data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := out.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	badIDZip := filepath.Join(t.TempDir(), "bad-id.zip")
+	rewriteManifest(goodZip, badIDZip, func(m *protocol.BundleManifest) bool {
+		m.Live2D.ID = "local-BAD!ID"
+		return true
+	})
+	badDst := newTestBundleEnv(t, false, false)
+	seedMinimalPack(t, filepath.Join(badDst.root, "packs"), "local-vp", "本机音色")
+	if _, err := badDst.packs.SaveVoicePackScripts(ctx, "local-vp", protocol.UpdateVoicePackRequest{
+		Slots: []protocol.VoicePackSlotInput{{Slot: "orig_slot", Label: "原槽", Lines: []protocol.VoicePackLineInput{{ID: "o1", Text: "原"}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := badDst.svc.PreviewBundle(ctx, badIDZip); !errors.Is(err, live2d.ErrInvalidModelID) {
+		t.Fatalf("expected PreviewBundle to reject malformed local-BAD!ID with ErrInvalidModelID, got %v", err)
+	}
+	if _, err := badDst.svc.ImportBundleIncremental(ctx, badIDZip, IncrementalImportOptions{
+		Selection: &protocol.BundleSelection{VoiceSlots: []string{"new_slot"}},
+	}); !errors.Is(err, live2d.ErrInvalidModelID) {
+		t.Fatalf("expected ImportBundleIncremental to reject malformed local-BAD!ID, got %v", err)
+	}
+	vpUnchanged, vpErr := badDst.packs.GetVoicePack(ctx, "local-vp", false)
+	if vpErr != nil || len(vpUnchanged.Slots) != 1 || vpUnchanged.Slots[0].Slot != "orig_slot" {
+		t.Fatalf("malformed Live2D ID must not mutate existing voice pack before failing, got %+v err=%v", vpUnchanged.Slots, vpErr)
+	}
+
+	// 3. Bundle without bundle.json (only live2d/model/live2d-meta.json with id="muxiaokui"):
+	// resolves directly to id="muxiaokui", imports cleanly, preview falls back to ExistingView.Name
+	// when manifest.Live2D.Name is empty, and incremental import works when muxiaokui already exists.
+	strippedNoManifestZip := filepath.Join(t.TempDir(), "no-manifest-muxiaokui.zip")
+	rewriteManifest(noMetaZip, strippedNoManifestZip, func(_ *protocol.BundleManifest) bool { return false })
+	emptyNoManifest := newTestBundleEnv(t, false, false)
+	pvNM, err := emptyNoManifest.svc.PreviewBundle(ctx, strippedNoManifestZip)
+	if err != nil {
+		t.Fatalf("preview bundle without bundle.json: %v", err)
+	}
+	if pvNM.Live2D == nil || pvNM.Live2D.ID != "muxiaokui" || pvNM.Live2D.Exists || pvNM.Live2D.Builtin {
+		t.Fatalf("expected fallback to live2d-meta.json -> muxiaokui on empty env, got %+v", pvNM.Live2D)
+	}
+	if _, err := emptyNoManifest.svc.ImportBundleIncremental(ctx, strippedNoManifestZip, IncrementalImportOptions{}); err != nil {
+		t.Fatalf("import bundle without bundle.json: %v", err)
+	}
+	pvNM2, err := emptyNoManifest.svc.PreviewBundle(ctx, strippedNoManifestZip)
+	if err != nil {
+		t.Fatalf("second preview without bundle.json: %v", err)
+	}
+	if pvNM2.Live2D == nil || !pvNM2.Live2D.Exists || pvNM2.Live2D.Name == "" {
+		t.Fatalf("expected preview without manifest name to fall back to ExistingView.Name, got %+v", pvNM2.Live2D)
+	}
+	existingNoManifest := newTestBundleEnv(t, false, false)
+	seedMinimalLive2DModel(t, filepath.Join(existingNoManifest.root, "live2d"), "muxiaokui", "已有沐小葵")
+	if resExisting, err := existingNoManifest.svc.ImportBundleIncremental(ctx, strippedNoManifestZip, IncrementalImportOptions{}); err != nil || resExisting.Live2D == nil || resExisting.Live2D.ID != "muxiaokui" {
+		t.Fatalf("expected bundle without bundle.json to incrementally update existing muxiaokui, res=%+v err=%v", resExisting, err)
+	}
+
+	// 4. Per-domain independent AutoActivateEmpty:
+	// Case A: Existing active Live2D (local-existing) + empty voice pack + existing active persona ->
+	// activates ONLY the newly imported voice pack without hijacking Live2D or DSH persona.
+	src.personas.cards = []protocol.DSHPersonaCardView{{Name: "新角色卡", Content: "# 新角色卡", Active: true}}
+	triZip, _ := exportBundleZipFile(t, src.svc, protocol.BundleExportRequest{
+		Live2DModelID: "local-ok",
+		VoicePackID:   "local-vp",
+		PersonaName:   "新角色卡",
+		ArchiveName:   "tri-auto-activate",
+	})
+	partialA := newTestBundleEnv(t, true, true)
+	seedMinimalLive2DModel(t, filepath.Join(partialA.root, "live2d"), "local-existing", "原有形象")
+	if _, err := partialA.live2d.SetActiveModel(ctx, "local-existing"); err != nil {
+		t.Fatal(err)
+	}
+	partialA.personas.active = "原有人设"
+	partialA.personas.cards = []protocol.DSHPersonaCardView{{Name: "原有人设", Content: "# 原有人设", Active: true}}
+	if _, err := partialA.svc.ImportBundleIncremental(ctx, triZip, IncrementalImportOptions{
+		ImportOptions: ImportOptions{AutoActivateEmpty: true},
+	}); err != nil {
+		t.Fatalf("AutoActivateEmpty case A: %v", err)
+	}
+	if activeM, err := partialA.live2d.GetActiveModelView(ctx); err != nil || activeM.ID != "local-existing" {
+		t.Fatalf("AutoActivateEmpty must not hijack existing active Live2D model, got %+v err=%v", activeM, err)
+	}
+	if gotPack := partialA.packs.ActivePackID(ctx); gotPack != "local-vp" {
+		t.Fatalf("AutoActivateEmpty must activate empty voice-pack domain, got %q", gotPack)
+	}
+	if partialA.personas.active != "原有人设" {
+		t.Fatalf("AutoActivateEmpty must not hijack existing active persona, got %q", partialA.personas.active)
+	}
+
+	// Case B: Empty Live2D + existing active voice pack (local-keep-vp) + empty persona ->
+	// activates Live2D and persona without hijacking local-keep-vp.
+	partialB := newTestBundleEnv(t, true, true)
+	seedMinimalPack(t, filepath.Join(partialB.root, "packs"), "local-keep-vp", "原有语音包")
+	if _, err := partialB.packs.SetActivePack(ctx, "local-keep-vp"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := partialB.svc.ImportBundleIncremental(ctx, triZip, IncrementalImportOptions{
+		ImportOptions: ImportOptions{AutoActivateEmpty: true},
+	}); err != nil {
+		t.Fatalf("AutoActivateEmpty case B: %v", err)
+	}
+	if activeM, err := partialB.live2d.GetActiveModelView(ctx); err != nil || activeM.ID != "local-ok" {
+		t.Fatalf("AutoActivateEmpty must activate empty Live2D domain, got %+v err=%v", activeM, err)
+	}
+	if gotPack := partialB.packs.ActivePackID(ctx); gotPack != "local-keep-vp" {
+		t.Fatalf("AutoActivateEmpty must not hijack existing active voice pack, got %q", gotPack)
+	}
+	if partialB.personas.active != "新角色卡" {
+		t.Fatalf("AutoActivateEmpty must activate empty persona domain, got %q", partialB.personas.active)
+	}
+
+	// Case C: DSH installed but currently stopped (DSHInstalled=true, DSHReady=false) ->
+	// ListPersonas reports Active="" because DSH is offline, so AutoActivateEmpty must fail-safe
+	// and stage the persona WITHOUT activate=true to avoid hijacking the user's persona on next start.
+	stoppedDSH := newTestBundleEnv(t, true, false)
+	if _, err := stoppedDSH.svc.ImportBundleIncremental(ctx, triZip, IncrementalImportOptions{
+		ImportOptions: ImportOptions{AutoActivateEmpty: true},
+	}); err != nil {
+		t.Fatalf("AutoActivateEmpty stopped DSH: %v", err)
+	}
+	if stoppedDSH.personas.staged["新角色卡"] == "" {
+		t.Fatalf("expected persona staged when DSH is stopped")
+	}
+	if stoppedDSH.personas.stagedActivate["新角色卡"] {
+		t.Fatalf("AutoActivateEmpty must NOT stage activate=true when DSH is installed but stopped")
+	}
+
+	// Case D: Fresh install with DSH not installed at all (!DSHInstalled) ->
+	// AutoActivateEmpty stages the first persona with activate=true so first DSH bootstrap activates it.
+	noDSH := newTestBundleEnv(t, false, false)
+	if _, err := noDSH.svc.ImportBundleIncremental(ctx, triZip, IncrementalImportOptions{
+		ImportOptions: ImportOptions{AutoActivateEmpty: true},
+	}); err != nil {
+		t.Fatalf("AutoActivateEmpty uninstalled DSH: %v", err)
+	}
+	if !noDSH.personas.stagedActivate["新角色卡"] {
+		t.Fatalf("AutoActivateEmpty should stage activate=true when DSH is not installed yet")
+	}
+
+	// Case E: AutoActivateEmpty on full ImportBundle (overwrite, raw-live2d, legacy-pack) & legacy incremental.
+	owDst := newTestBundleEnv(t, false, false)
+	if _, err := owDst.svc.ImportBundle(ctx, triZip, ImportOptions{OverwriteExisting: true, AutoActivateEmpty: true}); err != nil {
+		t.Fatalf("ImportBundle overwrite AutoActivateEmpty: %v", err)
+	}
+	if m, err := owDst.live2d.GetActiveModelView(ctx); err != nil || m.ID != "local-ok" {
+		t.Fatalf("expected overwrite AutoActivateEmpty to activate local-ok, got %+v err=%v", m, err)
+	}
+	if gotPack := owDst.packs.ActivePackID(ctx); gotPack != "local-vp" {
+		t.Fatalf("expected overwrite AutoActivateEmpty to activate local-vp, got %q", gotPack)
+	}
+
+	rawZip := filepath.Join(t.TempDir(), "raw.zip")
+	rawFile, err := os.Create(rawZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawZW := zip.NewWriter(rawFile)
+	_ = writeZipBytes(rawZW, "Raw/raw.model3.json", []byte(`{"Version":3,"FileReferences":{"Moc":"raw.moc3","Textures":["t.png"]}}`))
+	_ = writeZipBytes(rawZW, "Raw/raw.moc3", []byte("MOC3raw"))
+	_ = writeZipBytes(rawZW, "Raw/t.png", makeBundleTestPNG(t))
+	_ = rawZW.Close()
+	_ = rawFile.Close()
+	rawDst := newTestBundleEnv(t, false, false)
+	rawRes, err := rawDst.svc.ImportBundle(ctx, rawZip, ImportOptions{AutoActivateEmpty: true})
+	if err != nil || rawRes.Live2D == nil {
+		t.Fatalf("raw-live2d AutoActivateEmpty failed: res=%+v err=%v", rawRes, err)
+	}
+	if rawDst.live2d.ActiveModelID(ctx) != rawRes.Live2D.ID {
+		t.Fatalf("expected raw-live2d AutoActivateEmpty to persist active %q, got %q", rawRes.Live2D.ID, rawDst.live2d.ActiveModelID(ctx))
+	}
+
+	legacyZip := filepath.Join(t.TempDir(), "legacy-pack.zip")
+	legFile, err := os.Create(legacyZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legZW := zip.NewWriter(legFile)
+	_ = writeZipBytes(legZW, "manifest.json", []byte(`{"id":"local-leg","name":"旧包","version":"0.1.0","voice":{"refAudio":"ref.wav","refText":"你好"}}`))
+	_ = writeZipBytes(legZW, "ref.wav", makeBundleTestWAV())
+	_ = writeZipBytes(legZW, "voice-pack/scripts.json", []byte(`{"version":1,"groups":[],"slots":[{"slot":"hi","label":"打招呼","lines":[{"id":"hi_1","text":"嗨"}]}]}`))
+	_ = legZW.Close()
+	_ = legFile.Close()
+	legDst := newTestBundleEnv(t, false, false)
+	if _, err := legDst.svc.ImportBundle(ctx, legacyZip, ImportOptions{AutoActivateEmpty: true}); err != nil {
+		t.Fatalf("legacy-pack AutoActivateEmpty failed: %v", err)
+	}
+	if legDst.packs.ActivePackID(ctx) != "local-leg" {
+		t.Fatalf("expected legacy-pack AutoActivateEmpty to activate local-leg, got %q", legDst.packs.ActivePackID(ctx))
+	}
+	// Legacy pack incremental merge when pack exists on disk but active_pack_id is empty.
+	legIncDst := newTestBundleEnv(t, false, false)
+	seedMinimalPack(t, filepath.Join(legIncDst.root, "packs"), "local-leg", "旧包")
+	if _, err := legIncDst.svc.ImportBundleIncremental(ctx, legacyZip, IncrementalImportOptions{
+		ImportOptions: ImportOptions{AutoActivateEmpty: true},
+	}); err != nil {
+		t.Fatalf("legacy-pack incremental AutoActivateEmpty failed: %v", err)
+	}
+	if legIncDst.packs.ActivePackID(ctx) != "local-leg" {
+		t.Fatalf("expected legacy-pack incremental AutoActivateEmpty to activate local-leg, got %q", legIncDst.packs.ActivePackID(ctx))
 	}
 }
 
@@ -1026,5 +1576,93 @@ func TestBundleExportsAndImportsLargeMinigameAboveLegacyEntryCap(t *testing.T) {
 		if dErr != nil || !exists || got.ID != gid {
 			t.Fatalf("expected imported %s on receiver: exists=%v err=%v", gid, exists, dErr)
 		}
+	}
+}
+
+func TestBundleRequestedTargetPrevalidationAndIncrementalDefaultSelection(t *testing.T) {
+	ctx := context.Background()
+
+	// Build a bundle exporting live2d "src-char" (with item "snack_override") + voice pack "src-pack".
+	src := newTestBundleEnv(t, false, false)
+	seedMinimalLive2DModel(t, filepath.Join(src.root, "live2d"), "src-char", "源形象")
+	srcAssets, err := src.petAssets.ForCharacter("src-char")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srcAssets.CreateItem(ctx, petassets.CreateItemInput{
+		ID:       "snack_override",
+		Name:     "覆写目标点心",
+		Category: "food",
+		Frames:   []petassets.UploadedFrame{{OrigFilename: "001.png", Data: makeBundleTestPNG(t)}},
+	}); err != nil {
+		t.Fatalf("CreateItem: %v", err)
+	}
+	seedMinimalPack(t, filepath.Join(src.root, "packs"), "src-pack", "源语音包")
+	if _, err := src.packs.SaveVoicePackScripts(ctx, "src-pack", protocol.UpdateVoicePackRequest{
+		Slots: []protocol.VoicePackSlotInput{{
+			Slot: "greet", Label: "问候",
+			Lines: []protocol.VoicePackLineInput{{ID: "l_new", Text: "目标覆盖问候"}},
+		}},
+	}); err != nil {
+		t.Fatalf("SaveVoicePackScripts: %v", err)
+	}
+	zipPath, _ := exportBundleZipFile(t, src.svc, protocol.BundleExportRequest{
+		Live2DModelID: "src-char",
+		VoicePackID:   "src-pack",
+		ArchiveName:   "override-target-bundle",
+	})
+
+	// 1. Pre-validation: invalid RequestedPackID in ImportBundle must fail closed BEFORE mutating existing Live2D.
+	dst := newTestBundleEnv(t, false, false)
+	seedMinimalLive2DModel(t, filepath.Join(dst.root, "live2d"), "existing-char", "原有形象")
+	if _, err := dst.svc.ImportBundle(ctx, zipPath, ImportOptions{
+		RequestedLive2DID: "existing-char",
+		RequestedPackID:   "con",
+		OverwriteExisting: true,
+	}); !errors.Is(err, pack.ErrInvalidPackID) {
+		t.Fatalf("expected ErrInvalidPackID on invalid RequestedPackID, got %v", err)
+	}
+	viewBefore, err := dst.live2d.GetModelView(ctx, "existing-char")
+	if err != nil || viewBefore.Name != "原有形象" {
+		t.Fatalf("existing Live2D must remain untouched after pre-validation failure, got view=%+v err=%v", viewBefore, err)
+	}
+	if _, err := dst.svc.ImportBundleIncremental(ctx, zipPath, IncrementalImportOptions{
+		ImportOptions: ImportOptions{
+			RequestedLive2DID: "existing-char",
+			RequestedPackID:   "-bad",
+		},
+	}); !errors.Is(err, pack.ErrInvalidPackID) {
+		t.Fatalf("expected ErrInvalidPackID on incremental invalid RequestedPackID, got %v", err)
+	}
+
+	// 2. Incremental import omitting Selection while overriding RequestedLive2DID & RequestedPackID
+	// targeting already-existing local entries must compute diffs against the requested targets (not silent no-op).
+	seedMinimalPack(t, filepath.Join(dst.root, "packs"), "existing-pack", "原有语音包")
+	res, err := dst.svc.ImportBundleIncremental(ctx, zipPath, IncrementalImportOptions{
+		ImportOptions: ImportOptions{
+			RequestedLive2DID: "existing-char",
+			RequestedPackID:   "existing-pack",
+		},
+	})
+	if err != nil {
+		t.Fatalf("ImportBundleIncremental with RequestedLive2DID/RequestedPackID failed: %v", err)
+	}
+	if res.Live2D == nil || res.Live2D.ID != "existing-char" {
+		t.Fatalf("expected incremental merge into existing-char, got %+v", res.Live2D)
+	}
+	if res.VoicePack == nil || res.VoicePack.ID != "existing-pack" {
+		t.Fatalf("expected incremental merge into existing-pack, got %+v", res.VoicePack)
+	}
+	dstAssets, err := dst.petAssets.ForCharacter("existing-char")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dstItems, err := dstAssets.ListItems(ctx)
+	if err != nil || len(dstItems.Items) != 1 || dstItems.Items[0].ID != "snack_override" {
+		t.Fatalf("expected snack_override merged into existing-char when Selection is omitted, got %+v err=%v", dstItems.Items, err)
+	}
+	dstVP, err := dst.packs.GetVoicePack(ctx, "existing-pack", false)
+	if err != nil || len(dstVP.Slots) != 1 || len(dstVP.Slots[0].Lines) != 1 || dstVP.Slots[0].Lines[0].ID != "l_new" {
+		t.Fatalf("expected l_new merged into existing-pack when Selection is omitted, got %+v err=%v", dstVP, err)
 	}
 }

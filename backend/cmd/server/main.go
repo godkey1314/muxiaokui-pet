@@ -231,7 +231,7 @@ func run(logger *slog.Logger, standalone bool, exportSeedPath string) error {
 	bundleSvc := bundle.NewService(live2dMgr, petAssetsMgr, packLoader, minigameMgr, chatSvc, dshSupervisor.Profile(), st, logger.With("module", "bundle"))
 
 	if exportSeedPath != "" {
-		manifest, err := bundleSvc.ExportFactorySeed(context.Background(), exportSeedPath, protocol.DSHDefaultPersonaName, dsh.DefaultMuXiaokuiPersonaMD)
+		manifest, err := bundleSvc.ExportFactorySeed(context.Background(), exportSeedPath)
 		if err != nil {
 			return fmt.Errorf("export factory seed: %w", err)
 		}

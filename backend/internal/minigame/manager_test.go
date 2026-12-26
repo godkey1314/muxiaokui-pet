@@ -120,13 +120,13 @@ func TestBuildTemplateZipAndImportRoundTrip(t *testing.T) {
 		t.Fatalf("expected ErrGameAlreadyExists on duplicate import, got %v", dupErr)
 	}
 
-	// Importing with custom override ID succeeds and enforces local- prefix.
+	// Importing with custom override ID succeeds using the exact valid ID without forcing a local- prefix.
 	second, err := mgr.ImportZip(ctx, bytes.NewReader(tplZip), int64(len(tplZip)), "second-game", "muxiaokui", false)
 	if err != nil {
 		t.Fatalf("ImportZip with overrideID failed: %v", err)
 	}
-	if second.Game.ID != "local-second-game" {
-		t.Fatalf("expected local-second-game, got %q", second.Game.ID)
+	if second.Game.ID != "second-game" {
+		t.Fatalf("expected second-game, got %q", second.Game.ID)
 	}
 
 	// Static file resolution succeeds for index.html and rejects traversal.
@@ -220,8 +220,24 @@ func TestImportZipSecurityRejections(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected wrapper unwrap to succeed, got %v", err)
 		}
-		if res.Game.ID != "local-wrapped-ok" {
+		if res.Game.ID != "wrapped-ok" {
 			t.Fatalf("unexpected game id: %q", res.Game.ID)
+		}
+	})
+
+	t.Run("invalid explicit overrideID rejected fail-closed", func(t *testing.T) {
+		z := buildCustomZip(t, map[string][]byte{
+			"game.json":  validManifest,
+			"index.html": []byte("<html>ok</html>"),
+		}, nil)
+		// Seed a real "game" entry to verify invalid overrideIDs never silently slugify to "game" and overwrite it.
+		if _, err := mgr.ImportZip(ctx, bytes.NewReader(z), int64(len(z)), "game", "muxiaokui", false); err != nil {
+			t.Fatalf("seed game: %v", err)
+		}
+		for _, badID := range []string{"con", "../foo", "BAD!ID", "-dash", "GameUpper", "!!!"} {
+			if _, err := mgr.ImportZip(ctx, bytes.NewReader(z), int64(len(z)), badID, "muxiaokui", true); !errors.Is(err, ErrInvalidGameID) {
+				t.Fatalf("overrideID=%q expected ErrInvalidGameID, got %v", badID, err)
+			}
 		}
 	})
 }
@@ -265,9 +281,9 @@ func TestPerCharacterBindingsOverridesAndRecords(t *testing.T) {
 		t.Fatalf("write manifest: %v", err)
 	}
 
-	// Built-in cannot be deleted.
-	if _, err := mgr.DeleteGame(ctx, "protocol_demo"); !errors.Is(err, ErrBuiltinReadOnly) {
-		t.Fatalf("expected ErrBuiltinReadOnly on deleting builtin game, got %v", err)
+	// Any valid game ID (including non-local-* IDs like protocol_demo) is editable and exportable uniformly.
+	if _, err := mgr.ExportGameZip(ctx, "protocol_demo"); err != nil {
+		t.Fatalf("expected ExportGameZip(protocol_demo) to succeed uniformly, got %v", err)
 	}
 
 	// Per-character bindings isolation + explicit 0ms globalThrottle & cooldownMs=0 preservation.
@@ -679,7 +695,7 @@ func TestCharacterBindingsExportImportAndDelete(t *testing.T) {
 
 	// Save bindings for local-kui and export.
 	zeroCD := 0
-	if _, err := mgr.SaveBindings(ctx, "local-bind-demo", "local-kui", protocol.UpdateMinigameBindingsRequest{
+	if _, err := mgr.SaveBindings(ctx, "bind-demo", "local-kui", protocol.UpdateMinigameBindingsRequest{
 		Bindings: []protocol.MinigameEventBinding{{
 			EventKey:   "round_start",
 			Enabled:    true,
@@ -699,7 +715,7 @@ func TestCharacterBindingsExportImportAndDelete(t *testing.T) {
 	if err := mgr.ImportCharacterBindingsJSON(ctx, "local-copy", exported); err != nil {
 		t.Fatalf("ImportCharacterBindingsJSON failed: %v", err)
 	}
-	reloaded, err := mgr.GetBindings(ctx, "local-bind-demo", "local-copy")
+	reloaded, err := mgr.GetBindings(ctx, "bind-demo", "local-copy")
 	if err != nil || len(reloaded.Bindings) != 1 || reloaded.Bindings[0].Custom == nil || reloaded.Bindings[0].Custom.BubbleText != "冲呀！" {
 		t.Fatalf("expected round-tripped bindings for local-copy, got %+v err=%v", reloaded, err)
 	}
@@ -710,8 +726,8 @@ func TestCharacterBindingsExportImportAndDelete(t *testing.T) {
 		"{bad-json",
 		"null",
 		`{"BAD_UPPER":{"globalThrottleMs":4000,"bindings":[]}}`,
-		`{"local-bind-demo":{"globalThrottleMs":4000,"bindings":[{"eventId":"game.start","enabled":true,"mode":"invalid"}]}}`,
-		`{"local-bind-demo":{"globalThrottleMs":4000,"bindings":[{"eventId":"game.start","enabled":true,"mode":"rule","ruleId":"` + strings.Repeat("r", 80) + `"}]}}`,
+		`{"bind-demo":{"globalThrottleMs":4000,"bindings":[{"eventId":"game.start","enabled":true,"mode":"invalid"}]}}`,
+		`{"bind-demo":{"globalThrottleMs":4000,"bindings":[{"eventId":"game.start","enabled":true,"mode":"rule","ruleId":"` + strings.Repeat("r", 80) + `"}]}}`,
 	} {
 		if err := ValidateCharacterBindingsJSON([]byte(badJSON)); !errors.Is(err, ErrInvalidParam) {
 			t.Fatalf("ValidateCharacterBindingsJSON(%q) expected ErrInvalidParam, got %v", badJSON, err)
@@ -946,9 +962,13 @@ func TestCustomEventsDefaultsEmptyAndOverwriteUpdate(t *testing.T) {
 		t.Fatalf("SaveBindings(other-char): %v", err)
 	}
 
-	// Explicit overrideID targeting an existing built-in game must fail closed with ErrBuiltinReadOnly.
-	if _, bErr := mgr.ImportZip(ctx, bytes.NewReader(v1Zip), int64(len(v1Zip)), "protocol_demo", "muxiaokui", true); !errors.Is(bErr, ErrBuiltinReadOnly) {
-		t.Fatalf("expected ErrBuiltinReadOnly when overrideID targets built-in protocol_demo, got %v", bErr)
+	// Explicit overrideID targeting an existing non-local-* game succeeds cleanly when overwrite=true,
+	// and DeleteGame can remove it uniformly.
+	if _, owErr := mgr.ImportZip(ctx, bytes.NewReader(v1Zip), int64(len(v1Zip)), "protocol_demo", "muxiaokui", true); owErr != nil {
+		t.Fatalf("expected overwrite targeting protocol_demo to succeed uniformly, got %v", owErr)
+	}
+	if _, delErr := mgr.DeleteGame(ctx, "protocol_demo"); delErr != nil {
+		t.Fatalf("expected DeleteGame(protocol_demo) to succeed uniformly, got %v", delErr)
 	}
 
 	// 2. Overwrite with v2 (keeps catch_goldfish, removes line_snap, adds golden_chest):

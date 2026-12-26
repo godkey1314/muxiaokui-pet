@@ -174,28 +174,19 @@ func isAllowedUploadVideoExt(ext string) bool {
 }
 
 func isValidPackID(id string) bool {
-	if id == "" || len(id) > 64 {
+	if id == "" || len(id) > 64 || fsutil.IsWindowsReservedName(id) {
 		return false
 	}
-	for _, r := range id {
+	for i, r := range id {
+		if i == 0 && !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
+			return false
+		}
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
 			continue
 		}
 		return false
 	}
 	return true
-}
-
-func isValidPrivatePackID(id string) bool {
-	if !strings.HasPrefix(id, PrivatePackPrefix) || len(id) <= len(PrivatePackPrefix) || len(id) > 64 {
-		return false
-	}
-	rest := id[len(PrivatePackPrefix):]
-	first := rest[0]
-	if !((first >= 'a' && first <= 'z') || (first >= '0' && first <= '9')) {
-		return false
-	}
-	return isValidPackID(id)
 }
 
 func validateManifestTextFields(name, desc, prompt, refText string) error {

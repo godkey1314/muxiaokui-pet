@@ -62,11 +62,7 @@ export function useMinigameRuntimeBridge({
 				const next = exists
 					? prev.map((g) => (g.id === merged.id ? merged : g))
 					: [...prev, merged];
-				return opts?.sort
-					? [...next].sort((a, b) =>
-							a.builtin !== b.builtin ? (a.builtin ? -1 : 1) : a.id.localeCompare(b.id),
-						)
-					: next;
+				return opts?.sort ? [...next].sort((a, b) => a.id.localeCompare(b.id)) : next;
 			});
 		},
 		[setGames],

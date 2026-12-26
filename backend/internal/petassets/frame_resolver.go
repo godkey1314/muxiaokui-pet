@@ -66,7 +66,7 @@ func (m *Manager) buildItemView(rec itemRecord) protocol.PetItemView {
 		ID:             rec.ID,
 		Name:           rec.Name,
 		Description:    rec.Description,
-		Builtin:        rec.Builtin,
+		Builtin:        false,
 		Enabled:        rec.Enabled,
 		Category:       category,
 		Draggable:      rec.Draggable,

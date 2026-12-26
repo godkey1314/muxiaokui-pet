@@ -17,7 +17,7 @@ import {
 } from "@muxiaokui/shared";
 import { useRef } from "react";
 import { formatFileSize } from "../../../utils/format";
-import { ZineButton, ZineStamp, ZineTicket } from "../../ZineUI";
+import { ZineButton, ZineTicket } from "../../ZineUI";
 import { AssetFramesStrip } from "../AssetFramesInspector";
 import { NumericDraftInput } from "../RuleTriggerForm";
 import {
@@ -71,11 +71,10 @@ export function ItemDetailEditor({
 					<div className="flex flex-wrap items-center gap-1.5">
 						<span className="truncate text-sm font-extrabold">{selected.name}</span>
 						<ZineTicket label={selected.id} />
-						{selected.builtin && <ZineStamp label="内置" tone="info" />}
 					</div>
 					<div className="text-[11px]" style={{ color: "var(--zine-paper-fg-2)" }}>
 						{selected.frameCount} 张图 · {formatFileSize(totalItemBytes(selected))} ·
-						内置与自定义物品均支持直接替换图片帧
+						所有物品均支持直接替换图片帧
 					</div>
 				</div>
 				<div className="flex shrink-0 items-center gap-1.5">

@@ -266,13 +266,10 @@ export function hasVisibleInteractiveSnapshotChange(
 /**
  * Extracts a safe pet-assets-relative file path from an item frame API URL
  * (e.g. `/api/pet/items/toy_kite/v1/001.png?modelId=local-a` -> `characters/local-a/items/toy_kite/001.png`
- * or `items/toy_kite/001.png` for the default character).
+ * or `items/toy_kite/001.png` when no modelId query parameter is present).
  * Returns empty string if the URL does not match the controlled item frame pattern.
  */
-export function extractPetItemFrameRelPath(
-	frameUrl: string | undefined | null,
-	defaultModelId = "muxiaokui",
-): string {
+export function extractPetItemFrameRelPath(frameUrl: string | undefined | null): string {
 	if (!frameUrl) {
 		return "";
 	}
@@ -295,8 +292,8 @@ export function extractPetItemFrameRelPath(
 			return "";
 		}
 		const modelId = parsed.searchParams.get("modelId")?.trim() ?? "";
-		if (modelId.length > 0 && modelId.toLowerCase() !== defaultModelId.toLowerCase()) {
-			if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(modelId)) {
+		if (modelId.length > 0) {
+			if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(modelId)) {
 				return "";
 			}
 			return `characters/${modelId}/items/${itemId}/${filename}`;
