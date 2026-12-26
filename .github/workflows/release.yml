@@ -1,0 +1,227 @@
+name: Release Windows Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Semantic version without leading v (must exist in CHANGELOG.md, e.g. 0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version and validate CHANGELOG.md
+        id: meta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $rawTag = "${{ inputs.version }}".Trim()
+          } else {
+            $rawTag = "${{ github.ref_name }}".Trim()
+          }
+          $ver = $rawTag.TrimStart("v", "V")
+          if ($ver -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[A-Za-z0-9.-]+)?$') {
+            throw "Invalid semantic version: '$rawTag' (expected vX.Y.Z or vX.Y.Z-rc.1)"
+          }
+          $tag = "v$ver"
+          $isPrerelease = if ($ver -match '-') { "true" } else { "false" }
+          $channel = if ($ver -match '-') { "beta" } else { "release" }
+
+          $escaped = [Regex]::Escape($ver)
+          $lines = Get-Content -LiteralPath "CHANGELOG.md" -Encoding UTF8
+          if (-not ($lines | Where-Object { $_ -match "^\s*##\s+\[?v?$escaped\]?(?:\s|$|\()" })) {
+            throw "CHANGELOG.md is missing section '## v$ver'. Please add release notes before tagging."
+          }
+
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "channel=$channel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved release version=$ver tag=$tag channel=$channel prerelease=$isPrerelease"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        shell: pwsh
+        run: pnpm --dir frontend install --frozen-lockfile
+
+      - name: Run full quality gates and tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          go -C backend vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go -C backend test -count=1 ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm --dir frontend typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm --dir frontend check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm --dir frontend test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/check-file-lines.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/check-arch-hygiene.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test scripts/check-file-lines.test.mjs scripts/check-arch-hygiene.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Derive Ed25519 update public key from signing secret
+        id: key
+        shell: pwsh
+        env:
+          MUXIAOKUI_UPDATE_PRIVKEY: ${{ secrets.MUXIAOKUI_UPDATE_PRIVKEY }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrWhiteSpace($env:MUXIAOKUI_UPDATE_PRIVKEY)) {
+            throw "Repository secret MUXIAOKUI_UPDATE_PRIVKEY is not set. Run 'muxiaokui-server.exe --gen-update-key' locally and store the private key as a GitHub Actions secret."
+          }
+          $privBytes = [Convert]::FromBase64String($env:MUXIAOKUI_UPDATE_PRIVKEY.Trim())
+          if ($privBytes.Length -ne 64) {
+            throw "MUXIAOKUI_UPDATE_PRIVKEY must decode to 64 bytes (Ed25519 private key), got $($privBytes.Length)."
+          }
+          $pubBytes = New-Object byte[] 32
+          [Array]::Copy($privBytes, 32, $pubBytes, 0, 32)
+          $pubKey = [Convert]::ToBase64String($pubBytes)
+          "pubkey=$pubKey" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Derived Ed25519 public key (32 bytes base64)."
+
+      - name: Build desktop binaries and portable bundle
+        shell: pwsh
+        env:
+          UPDATE_FALLBACK_URL: ${{ vars.MUXIAOKUI_UPDATE_FALLBACK_URL }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $primaryUrl = "https://github.com/${{ github.repository }}/releases/latest/download/latest.json"
+          $buildParams = @{
+            Bundle           = $true
+            AllowEmptySeed   = $true
+            Version          = "${{ steps.meta.outputs.version }}"
+            Channel          = "${{ steps.meta.outputs.channel }}"
+            UpdatePubKey     = "${{ steps.key.outputs.pubkey }}"
+            UpdatePrimaryUrl = $primaryUrl
+          }
+          if (-not [string]::IsNullOrWhiteSpace($env:UPDATE_FALLBACK_URL)) {
+            $buildParams["UpdateFallbackUrl"] = $env:UPDATE_FALLBACK_URL.Trim()
+          }
+          & .\scripts\build-desktop.ps1 @buildParams
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $found = @("C:\Program Files (x86)\Inno Setup 6\ISCC.exe", "C:\Program Files\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $found) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "Inno Setup already installed: $found"
+          }
+
+      - name: Pack installer, portable zip, and signed auto-update packages
+        shell: pwsh
+        env:
+          MUXIAOKUI_UPDATE_PRIVKEY: ${{ secrets.MUXIAOKUI_UPDATE_PRIVKEY }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $baseUrl = "https://github.com/${{ github.repository }}/releases/download/$tag"
+          $fallbackPage = "https://github.com/${{ github.repository }}/releases/tag/$tag"
+          & .\scripts\pack-release.ps1 `
+            -Version $ver `
+            -Channel "${{ steps.meta.outputs.channel }}" `
+            -BaseURL $baseUrl `
+            -FlatLayout `
+            -FallbackPageURL $fallbackPage `
+            -ChangelogFile "CHANGELOG.md" `
+            -Sign `
+            -BuildPortableZip `
+            -BuildInstaller
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish GitHub Release and upload assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $outDir = "dist\release\$ver"
+          $notesFile = Join-Path $outDir "release-notes.md"
+          $assets = @(
+            (Join-Path $outDir "muxiaokui-pet-setup-$ver-windows-x64.exe"),
+            (Join-Path $outDir "muxiaokui-pet-portable-$ver-windows-x64.zip"),
+            (Join-Path $outDir "muxiaokui-patch-$ver.mkupdate"),
+            (Join-Path $outDir "latest.json"),
+            (Join-Path $outDir "latest.json.sig"),
+            (Join-Path $outDir "web.zip"),
+            (Join-Path $outDir "server.zip"),
+            (Join-Path $outDir "launchers.zip"),
+            (Join-Path $outDir "SHA256SUMS.txt")
+          )
+          foreach ($a in $assets) {
+            if (-not (Test-Path -LiteralPath $a -PathType Leaf)) {
+              throw "Missing release asset: $a"
+            }
+          }
+
+          $exists = $false
+          try {
+            gh release view $tag --repo "${{ github.repository }}" | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch {}
+
+          if ($exists) {
+            gh release edit $tag --repo "${{ github.repository }}" --title "$tag" --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release upload $tag @assets --repo "${{ github.repository }}" --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            $createArgs = @(
+              "release", "create", $tag,
+              "--repo", "${{ github.repository }}",
+              "--target", "${{ github.sha }}",
+              "--title", $tag,
+              "--notes-file", $notesFile
+            )
+            if ("${{ steps.meta.outputs.prerelease }}" -eq "true") {
+              $createArgs += "--prerelease"
+            }
+            $createArgs += $assets
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

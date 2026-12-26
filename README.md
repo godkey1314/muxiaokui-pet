@@ -37,7 +37,9 @@ muxiaokui-pet/
 │   ├── apps/studio/        # 创作者与语音管理后台（/studio/）
 │   └── packages/shared/    # 前后端共享协议类型、Live2D/音频/小游戏/更新无头纯 TS 引擎
 ├── sidecars/voice/         # 本地语音 Sidecar（server.py 薄入口 + voice_sidecar/ 模块化子包）
-├── scripts/                # Windows 桌面打包、500 行上限与架构卫生门禁脚本
+├── scripts/                # Windows 桌面打包、一键安装脚本（Inno Setup）、发布拆包与质量门禁脚本
+├── .github/workflows/      # 推标签自动构建、验签并发布 GitHub Release（Setup.exe + 便携包 + 增量更新包）
+├── CHANGELOG.md            # 版本更新日志（发版自动提取写入 Release 与 latest.json）
 ├── doc/                    # 产品介绍、使用指南、架构、功能设计、数据库、开发规范与部署文档（见 doc/README.md）
 ├── .skill/godkey-skill/    # 内置 AI 结构化开发方法论与跨平台门禁脚本（配套 AGENTS.md / CLAUDE.md 与多宿主 Hook）
 └── LICENSE                 # 非商业用途许可协议（禁止商用）
@@ -100,7 +102,11 @@ python .skill/godkey-skill/scripts/godkey_gate.py install-hook --project-root .
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-desktop.ps1
 
 # 组装纯净无内置角色版绿色发行包 dist\studio-app\（若已放置 defaults\default-bundle.zip 则自动打入母包）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-desktop.ps1 -Bundle -AllowEmptySeed -Version 0.2.0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-desktop.ps1 -Bundle -AllowEmptySeed -Version 0.1.0
+
+# 自动发版：先在 CHANGELOG.md 顶部新增 `## vX.Y.Z` 章节并提交，再推送版本标签即可触发 GitHub Actions
+# 自动打出 Setup.exe + 绿色便携包 + Ed25519 签名在线更新包（需在仓库 Secrets 配置 MUXIAOKUI_UPDATE_PRIVKEY）
+git tag v0.1.0 && git push origin v0.1.0
 ```
 
 ## 开源许可、隐私与资产边界
