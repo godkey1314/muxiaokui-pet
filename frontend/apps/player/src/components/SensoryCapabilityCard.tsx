@@ -120,11 +120,23 @@ export function SensoryCapabilityCard({
 				clearApiKey),
 	);
 
-	async function handleSelectLocalModel(modelId: string) {
-		if (!config || actionBusy || tester.testing || tester.recordingMic || tester.micBusy) {
+	async function handleSelectLocalModel(modelId: string, nextVoice?: string) {
+		if (
+			!config ||
+			!modelId ||
+			actionBusy ||
+			tester.testing ||
+			tester.recordingMic ||
+			tester.micBusy
+		) {
 			return;
 		}
-		if (config.mode === "local" && config.providerId === modelId) {
+		const targetVoice = nextVoice ?? config.voice ?? "";
+		if (
+			config.mode === "local" &&
+			config.providerId === modelId &&
+			(config.voice ?? "") === targetVoice
+		) {
 			return;
 		}
 		setSwitchingMode(true);
@@ -141,7 +153,7 @@ export function SensoryCapabilityCard({
 					providerId: modelId,
 					endpoint: config.endpoint,
 					model: config.model,
-					voice: config.voice ?? "",
+					voice: targetVoice,
 				},
 				signal,
 			);
@@ -332,6 +344,7 @@ export function SensoryCapabilityCard({
 						busyIds,
 						activeLocalModel,
 						anyModelDownloading,
+						configuredVoice: config?.voice ?? "",
 					}}
 					status={{
 						switchingMode,
@@ -358,6 +371,8 @@ export function SensoryCapabilityCard({
 					actions={{
 						onChangeTtsSampleText: tester.setTtsSampleText,
 						onSelectLocalModel: (id) => void handleSelectLocalModel(id),
+						onSelectLocalVoice: (spk) =>
+							void handleSelectLocalModel(activeLocalModel?.id ?? "", spk),
 						onStartDownload,
 						onCancelDownload,
 						onDeleteModel,

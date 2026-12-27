@@ -186,6 +186,21 @@ func TestCustomVoiceModelDetectionAndDefaultSpeaker(t *testing.T) {
 		t.Fatalf("expected otherDir custom_voice to fall back to first sorted speaker beta, got %q", DefaultCustomVoiceSpeaker(otherDir))
 	}
 
+	// 2b. Official multi-speaker CustomVoice directory without model-meta.json prefers Serena over alphabetical Aiden.
+	officialCVDir := filepath.Join(root, "official-cv")
+	if err := os.MkdirAll(officialCVDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(officialCVDir, "config.json"), []byte(`{
+		"tts_model_type": "custom_voice",
+		"talker_config": {"spk_id": {"aiden": 2861, "ono_anna": 2873, "serena": 3066, "vivian": 3065}}
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := DefaultCustomVoiceSpeaker(officialCVDir); got != "serena" {
+		t.Fatalf("expected official CustomVoice without model-meta.json to prefer serena, got %q", got)
+	}
+
 	// 3. Empty spk_id reports isCustom=true with empty defaultSpeaker and nil speakers.
 	emptySpkDir := filepath.Join(root, "empty-spk")
 	if err := os.MkdirAll(emptySpkDir, 0o755); err != nil {

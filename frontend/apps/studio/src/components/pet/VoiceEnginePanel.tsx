@@ -1,4 +1,4 @@
-import type { ModelView } from "@muxiaokui/shared";
+import { type ModelView, formatBuiltinTtsSpeakerLabel } from "@muxiaokui/shared";
 import { useState } from "react";
 import { useConfirm } from "../StudioConfirmDialog";
 import { ZineButton, ZineStamp, ZineTicket } from "../ZineUI";
@@ -228,6 +228,24 @@ export function VoiceEnginePanel({ engine }: VoiceEnginePanelProps) {
 										? `内置音色：${(model.speakers ?? []).join("、")}`
 										: "零样本克隆模型：无内置音色，合成时使用角色包参考音频"}
 								</div>
+								{isCurrent && (model.speakers?.length ?? 0) > 1 && (
+									<div className="flex flex-wrap items-center gap-1.5 pt-1">
+										<span className="text-[11px] font-bold">对话播报音色：</span>
+										<select
+											aria-label="选择内置播报音色"
+											disabled={busy}
+											value={engine.selectedSpeaker}
+											onChange={(e) => void engine.selectSpeaker(e.target.value)}
+											className="rounded-lg border border-current/25 bg-transparent px-2 py-0.5 text-[11px] font-semibold focus:outline-none disabled:opacity-60"
+										>
+											{(model.speakers ?? []).map((spk) => (
+												<option key={spk} value={spk}>
+													{formatBuiltinTtsSpeakerLabel(spk)}
+												</option>
+											))}
+										</select>
+									</div>
+								)}
 								{downloading && (
 									<div
 										className="h-1.5 w-full max-w-xs overflow-hidden rounded-full"

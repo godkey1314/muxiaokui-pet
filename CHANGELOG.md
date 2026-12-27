@@ -2,6 +2,11 @@
 
 本文件记录所有正式版本的用户可见变更。发布新版本前，请在顶部新增对应版本的 `## vX.Y.Z` 章节并推送同名 Git 标签（如 `v0.1.0`），GitHub Actions 将自动提取该版本说明写入 GitHub Release 与应用内更新清单 `latest.json`。
 
+## v0.1.3
+
+- 内置可下载语音模型列表新增官方开源 `Qwen3-TTS 0.6B CustomVoice` 与 `Qwen3-TTS 1.7B CustomVoice`（免参考音频直出，内置 `Serena`、`Vivian`、`Ono_Anna` 等 9 款原生音色并默认优选 `Serena`），桌宠端与 Studio 均支持直接切换内置播报音色；
+- 发版流水线支持在构建时自动从 Cloudflare R2 拉取默认角色资产母包（支持通过 `MUXIAOKUI_R2_SEED_KEY` 自定义云端文件名）并内置打包至 `Setup.exe` 与绿色免安装包，实现用户安装后开箱即用。
+
 ## v0.1.2
 
 - 支持在线更新清单 `latest.json` 同时签入 GitHub 主源与国内 Cloudflare R2 镜像双下载通道，提升国内免代理环境下的自动检查与增量更新稳定性；

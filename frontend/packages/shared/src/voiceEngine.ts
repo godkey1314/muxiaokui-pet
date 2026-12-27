@@ -42,3 +42,44 @@ export function deriveTtsEngineGate(
 		synthBlockedReason,
 	};
 }
+
+const BUILTIN_TTS_SPEAKER_LABELS: Readonly<Record<string, string>> = {
+	serena: "Serena · 温柔清甜少女（默认）",
+	vivian: "Vivian · 清脆俏皮少主",
+	ono_anna: "Ono_Anna · 轻灵二次元萌妹",
+	sohee: "Sohee · 柔和韩系女声",
+	aiden: "Aiden · 清朗青年男声",
+	ryan: "Ryan · 自然沉稳男声",
+	uncle_fu: "Uncle_Fu · 醇厚磁性男声",
+	dylan: "Dylan · 北京腔少年男声",
+	eric: "Eric · 四川话活力男声",
+};
+
+/** Formats an internal Qwen3-TTS speaker ID with a friendly Chinese description when known. */
+export function formatBuiltinTtsSpeakerLabel(speaker: string): string {
+	const trimmed = speaker.trim();
+	return BUILTIN_TTS_SPEAKER_LABELS[trimmed.toLowerCase()] ?? trimmed;
+}
+
+/** Resolves the effective built-in speaker matching backend `resolveCustomVoiceSpeaker` precedence. */
+export function resolveActiveBuiltinTtsSpeaker(
+	speakers: readonly string[] | undefined,
+	configuredVoice?: string | null,
+): string {
+	if (!speakers || speakers.length === 0) {
+		return "";
+	}
+	const target = configuredVoice?.trim() ?? "";
+	if (target.length > 0) {
+		const exact = speakers.find((s) => s === target);
+		if (exact) {
+			return exact;
+		}
+		const lower = target.toLowerCase();
+		const folded = speakers.find((s) => s.toLowerCase() === lower);
+		if (folded) {
+			return folded;
+		}
+	}
+	return speakers.find((s) => s.toLowerCase() === "serena") ?? speakers[0] ?? "";
+}

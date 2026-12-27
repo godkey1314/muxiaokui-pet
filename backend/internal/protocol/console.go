@@ -25,9 +25,11 @@ const (
 	DefaultLLMModel9BID    = "qwen3.5-9b-q4km"
 	DefaultLLMModelQwen4ID = "qwen4-35b-a3b-q4km"
 
-	DefaultSTTModelID    = "sensevoice-small-int8"
-	DefaultTTSModelID    = "qwen3-tts-0.6b-base"
-	DefaultTTSModel17BID = "qwen3-tts-1.7b-base"
+	DefaultSTTModelID               = "sensevoice-small-int8"
+	DefaultTTSModelID               = "qwen3-tts-0.6b-base"
+	DefaultTTSModel17BID            = "qwen3-tts-1.7b-base"
+	DefaultTTSModel06BCustomVoiceID = "qwen3-tts-0.6b-customvoice"
+	DefaultTTSModel17BCustomVoiceID = "qwen3-tts-1.7b-customvoice"
 )
 
 type ErrorBody struct {

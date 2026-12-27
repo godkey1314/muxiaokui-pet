@@ -357,5 +357,10 @@ export {
 	type VoicePackGroupCounts,
 	type VoicePackGroupingInput,
 } from "./voicePack.ts";
-export { deriveTtsEngineGate, type TtsEngineGate } from "./voiceEngine.ts";
+export {
+	deriveTtsEngineGate,
+	formatBuiltinTtsSpeakerLabel,
+	resolveActiveBuiltinTtsSpeaker,
+	type TtsEngineGate,
+} from "./voiceEngine.ts";
 export * from "./petPanelChannel.ts";

@@ -8,6 +8,8 @@ import {
 	type StudioApiClient,
 	type VoiceRuntimeStatus,
 	deriveTtsEngineGate,
+	formatBuiltinTtsSpeakerLabel,
+	resolveActiveBuiltinTtsSpeaker,
 	resolveCompanionCapabilities,
 } from "@muxiaokui/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -35,6 +37,7 @@ export interface StudioTtsEngineState {
 	selectedModelId: string;
 	selectedModel: ModelView | null;
 	speakers: string[];
+	selectedSpeaker: string;
 	canSynthesize: boolean;
 	synthBlockedReason: string;
 	voiceSpeakEnabled: boolean;
@@ -46,6 +49,7 @@ export interface StudioTtsEngineState {
 	cancelDownload: (id: string) => Promise<void>;
 	deleteModel: (id: string) => Promise<void>;
 	selectModel: (id: string) => Promise<void>;
+	selectSpeaker: (speaker: string) => Promise<void>;
 	importModel: (sourceDir: string) => Promise<StudioTtsEngineImportResult>;
 	setVoiceSpeakEnabled: (next: boolean) => Promise<void>;
 }
@@ -211,6 +215,10 @@ export function useStudioTtsEngine(
 	}, [anyDownloading, refresh]);
 
 	const gate = useMemo(() => deriveTtsEngineGate(models, ttsConfig), [models, ttsConfig]);
+	const selectedSpeaker = useMemo(
+		() => resolveActiveBuiltinTtsSpeaker(gate.speakers, ttsConfig?.voice),
+		[gate.speakers, ttsConfig?.voice],
+	);
 
 	const ttsMode = ttsConfig?.mode ?? "local";
 	const capabilities = useMemo(
@@ -317,6 +325,34 @@ export function useStudioTtsEngine(
 		}
 	}
 
+	async function selectSpeaker(speaker: string): Promise<void> {
+		const active = gate.selectedModel;
+		const trimmed = speaker.trim();
+		if (modelBusyId !== null || !active || trimmed === "" || trimmed === selectedSpeaker) {
+			return;
+		}
+		setModelBusyId(active.id);
+		try {
+			const saved = await api.updateSensoryConfig("tts", {
+				mode: "local",
+				providerId: active.id,
+				endpoint: ttsConfig?.endpoint ?? "",
+				model: ttsConfig?.model ?? "",
+				voice: trimmed,
+			});
+			setTtsConfig(saved);
+			emitFeedback({
+				ok: true,
+				text: `已切换内置播报音色为「${formatBuiltinTtsSpeakerLabel(trimmed)}」`,
+			});
+			await refresh();
+		} catch (err) {
+			emitFeedback({ ok: false, text: errorText(err, "切换内置音色失败") });
+		} finally {
+			setModelBusyId(null);
+		}
+	}
+
 	const importBusyRef = useRef(false);
 
 	async function importModel(sourceDir: string): Promise<StudioTtsEngineImportResult> {
@@ -376,6 +412,7 @@ export function useStudioTtsEngine(
 		selectedModelId: gate.selectedModelId,
 		selectedModel: gate.selectedModel,
 		speakers: gate.speakers,
+		selectedSpeaker,
 		canSynthesize: gate.canSynthesize,
 		synthBlockedReason: gate.synthBlockedReason,
 		voiceSpeakEnabled: features?.voiceSpeakEnabled ?? false,
@@ -387,6 +424,7 @@ export function useStudioTtsEngine(
 		cancelDownload,
 		deleteModel,
 		selectModel,
+		selectSpeaker,
 		importModel,
 		setVoiceSpeakEnabled,
 	};

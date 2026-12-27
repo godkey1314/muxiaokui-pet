@@ -1,5 +1,9 @@
 import type { ModelView, SensoryConfigView } from "./protocol.ts";
-import { deriveTtsEngineGate } from "./voiceEngine.ts";
+import {
+	deriveTtsEngineGate,
+	formatBuiltinTtsSpeakerLabel,
+	resolveActiveBuiltinTtsSpeaker,
+} from "./voiceEngine.ts";
 
 function assert(condition: unknown, message: string): asserts condition {
 	if (!condition) {
@@ -111,5 +115,34 @@ function testDeriveTtsEngineGate(): void {
 	assert(apiReady.canSynthesize, "API mode with endpoint allows synthesis");
 }
 
+function testBuiltinSpeakerResolutionAndLabels(): void {
+	const officialSpeakers = ["serena", "vivian", "ono_anna", "aiden"];
+	assertEqual(
+		resolveActiveBuiltinTtsSpeaker(officialSpeakers, ""),
+		"serena",
+		"empty configured voice should default to serena",
+	);
+	assertEqual(
+		resolveActiveBuiltinTtsSpeaker(officialSpeakers, "VIVIAN"),
+		"vivian",
+		"case-insensitive speaker match should resolve canonical id",
+	);
+	assertEqual(
+		resolveActiveBuiltinTtsSpeaker(["muxiaokui"], "unknown"),
+		"muxiaokui",
+		"single fine-tuned speaker falls back to first entry",
+	);
+	assert(
+		formatBuiltinTtsSpeakerLabel("serena").includes("Serena"),
+		"serena should have friendly Chinese label",
+	);
+	assertEqual(
+		formatBuiltinTtsSpeakerLabel("muxiaokui"),
+		"muxiaokui",
+		"custom speaker id stays verbatim",
+	);
+}
+
 testDeriveTtsEngineGate();
+testBuiltinSpeakerResolutionAndLabels();
 console.log("voiceEngine.test.ts passed");

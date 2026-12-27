@@ -1,8 +1,10 @@
-import type {
-	CompanionApiClient,
-	ModelView,
-	SensorySlot,
-	SensoryTestResult,
+import {
+	type CompanionApiClient,
+	type ModelView,
+	type SensorySlot,
+	type SensoryTestResult,
+	formatBuiltinTtsSpeakerLabel,
+	resolveActiveBuiltinTtsSpeaker,
 } from "@muxiaokui/shared";
 import type { ReactNode, RefObject } from "react";
 import {
@@ -20,6 +22,7 @@ export interface SensoryLocalModelCatalog {
 	busyIds: ReadonlySet<string>;
 	activeLocalModel: ModelView | null;
 	anyModelDownloading: boolean;
+	configuredVoice?: string;
 }
 
 export interface SensoryLocalModelStatus {
@@ -49,6 +52,7 @@ export interface SensoryLocalModelTestState {
 export interface SensoryLocalModelActions {
 	onChangeTtsSampleText: (val: string) => void;
 	onSelectLocalModel: (modelId: string) => void;
+	onSelectLocalVoice?: (voice: string) => void;
 	onStartDownload: (modelId: string) => void;
 	onCancelDownload: (modelId: string) => void;
 	onDeleteModel: (modelId: string) => void;
@@ -77,7 +81,7 @@ export function SensoryLocalModelList({
 	actions,
 	sttTesterNode,
 }: SensoryLocalModelListProps) {
-	const { models, busyIds, activeLocalModel, anyModelDownloading } = catalog;
+	const { models, busyIds, activeLocalModel, anyModelDownloading, configuredVoice } = catalog;
 	const {
 		switchingMode,
 		savingApi,
@@ -103,6 +107,7 @@ export function SensoryLocalModelList({
 	const {
 		onChangeTtsSampleText,
 		onSelectLocalModel,
+		onSelectLocalVoice,
 		onStartDownload,
 		onCancelDownload,
 		onDeleteModel,
@@ -128,6 +133,10 @@ export function SensoryLocalModelList({
 	const hasReadyTtsPreview = slot === "tts" && testResult?.ok === true && Boolean(previewAudioUrl);
 	const normalizedSampleText = ttsSampleText.trim() || DEFAULT_TTS_SAMPLE_TEXT;
 	const isTtsSampleChanged = testedTtsText !== null && normalizedSampleText !== testedTtsText;
+	const activeBuiltinSpeaker = resolveActiveBuiltinTtsSpeaker(
+		activeLocalModel?.speakers,
+		configuredVoice,
+	);
 
 	return (
 		<div className="space-y-2">
@@ -316,6 +325,24 @@ export function SensoryLocalModelList({
 							disabled={actionBusy || testing}
 							onSaved={onVoiceRefSaved}
 						/>
+					)}
+					{(activeLocalModel?.speakers?.length ?? 0) > 1 && onSelectLocalVoice && (
+						<div className="flex items-center justify-between gap-2 rounded-lg border border-[#5a3e2b]/16 bg-[#faf2e1] px-2.5 py-1.5">
+							<span className="shrink-0 text-[10.5px] font-bold text-[#5a3e2b]">内置音色</span>
+							<select
+								aria-label="选择内置语音合成音色"
+								disabled={actionBusy || testing}
+								value={activeBuiltinSpeaker}
+								onChange={(e) => onSelectLocalVoice(e.target.value)}
+								className="min-w-0 flex-1 rounded-md border border-[#5a3e2b]/24 bg-white px-2 py-0.5 text-[11px] font-semibold text-[#3e291c] focus:border-[#c98722] focus:outline-none disabled:opacity-50"
+							>
+								{(activeLocalModel?.speakers ?? []).map((spk) => (
+									<option key={spk} value={spk}>
+										{formatBuiltinTtsSpeakerLabel(spk)}
+									</option>
+								))}
+							</select>
+						</div>
 					)}
 					{!hasReadyTtsPreview && (
 						<p className="text-[10px] leading-snug text-[#8a5108]">

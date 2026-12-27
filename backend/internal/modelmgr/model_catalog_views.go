@@ -146,6 +146,10 @@ func (m *Manager) ListModels(ctx context.Context) (protocol.ModelsResponse, erro
 			catalogTTSDirs[strings.ToLower(filepath.Clean(filepath.Dir(dest)))] = struct{}{}
 		}
 		progress := progressMap[cat.ID]
+		var speakers []string
+		if len(cat.Speakers) > 0 {
+			speakers = append([]string(nil), cat.Speakers...)
+		}
 		view := protocol.ModelView{
 			ID:            cat.ID,
 			Slot:          cat.Slot,
@@ -158,6 +162,8 @@ func (m *Manager) ListModels(ctx context.Context) (protocol.ModelsResponse, erro
 			MaxTokens:     cat.MaxTokens,
 			MinVRAMGB:     cat.MinVRAMGB,
 			Recommended:   cat.Recommended,
+			ModelType:     cat.ModelType,
+			Speakers:      speakers,
 			Status:        "not_installed",
 			LocalPath:     dest,
 			Download:      progress,

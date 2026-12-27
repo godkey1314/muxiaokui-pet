@@ -2930,8 +2930,17 @@ func TestDefaultCatalogHas17BTTSAnd16KLocalLLMAndPreferredSlotSelection(t *testi
 	if !ok {
 		t.Fatalf("DefaultModelCatalog missing %s", protocol.DefaultTTSModel17BID)
 	}
-	if tts17B.Slot != "tts" || !tts17B.RequireChecksum || len(tts17B.SHA256) != 64 || len(tts17B.CompanionFiles) < 6 {
+	if tts17B.Slot != "tts" || tts17B.ModelType != localTTSModelTypeBase || !tts17B.RequireChecksum || len(tts17B.SHA256) != 64 || len(tts17B.CompanionFiles) < 6 {
 		t.Fatalf("unexpected 1.7B TTS catalog item: %+v", tts17B)
+	}
+	for _, cvID := range []string{protocol.DefaultTTSModel06BCustomVoiceID, protocol.DefaultTTSModel17BCustomVoiceID} {
+		cv, exists := byID[cvID]
+		if !exists || cv.Slot != "tts" || cv.ModelType != localTTSModelTypeCustomVoice || len(cv.Speakers) == 0 || cv.Speakers[0] != "serena" {
+			t.Fatalf("expected builtin custom_voice catalog item %s with default serena speaker, got exists=%v item=%+v", cvID, exists, cv)
+		}
+		if cv.CompanionFiles[0].RelPath == "" || cv.CompanionFiles[0].SizeBytes != 4908 {
+			t.Fatalf("expected %s config.json SizeBytes=4908, got %+v", cvID, cv.CompanionFiles[0])
+		}
 	}
 	for _, llmID := range []string{"qwen3.5-4b-q4km", "qwen3.5-9b-q4km"} {
 		llm, exists := byID[llmID]

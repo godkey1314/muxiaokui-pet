@@ -89,7 +89,7 @@ func InspectCustomVoiceModelDir(modelDir string) (bool, string, []string) {
 		return true, "", nil
 	}
 
-	defaultSpeaker := speakers[0]
+	defaultSpeaker := preferredBuiltinSpeaker(speakers)
 	metaPath := filepath.Join(trimmed, "model-meta.json")
 	if metaInfo, statErr := os.Stat(metaPath); statErr == nil && !metaInfo.IsDir() && metaInfo.Size() > 0 && metaInfo.Size() <= maxModelConfigBytes {
 		if metaBytes, readErr := os.ReadFile(metaPath); readErr == nil {
@@ -124,10 +124,21 @@ func IsCustomVoiceModelDir(modelDir string) bool {
 }
 
 // DefaultCustomVoiceSpeaker returns the preferred built-in speaker slot from <modelDir>/model-meta.json
-// when valid, falling back to the first sorted key in talker_config.spk_id.
+// when valid, falling back to preferredBuiltinSpeaker (Serena/Vivian/Ono_Anna) or the first sorted key.
 func DefaultCustomVoiceSpeaker(modelDir string) string {
 	_, defaultSpeaker, _ := InspectCustomVoiceModelDir(modelDir)
 	return defaultSpeaker
+}
+
+func preferredBuiltinSpeaker(speakers []string) string {
+	for _, preferred := range []string{"serena", "vivian", "ono_anna"} {
+		for _, spk := range speakers {
+			if strings.EqualFold(spk, preferred) {
+				return spk
+			}
+		}
+	}
+	return speakers[0]
 }
 
 func isRequestCustomVoice(req SynthesizeRequest, modelDir string) bool {

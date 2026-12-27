@@ -1,6 +1,10 @@
 package modelmgr
 
-import "muxiaokui-companion/internal/protocol"
+import (
+	"strings"
+
+	"muxiaokui-companion/internal/protocol"
+)
 
 type ItemKind string
 
@@ -29,8 +33,10 @@ type CatalogItem struct {
 	HardwareTag       string
 	ContextWindow     int     // For Slot=="llm": safe local context window aligned with DSH compaction
 	MaxTokens         int     // For Slot=="llm": single-turn reply token budget
-	MinVRAMGB         float64 // For Slot=="llm": recommended minimum VRAM for smooth GPU offload
-	Recommended       bool    // Highlights the default sweet-spot local LLM tier
+	MinVRAMGB         float64  // For Slot=="llm": recommended minimum VRAM for smooth GPU offload
+	Recommended       bool     // Highlights the default sweet-spot local LLM/TTS tier
+	ModelType         string   // Optional for Slot=="tts": "base" | "custom_voice"
+	Speakers          []string // Built-in speaker slots for ModelType=="custom_voice"
 	DownloadURL       string
 	MirrorURLs        []string // Ordered domestic direct CDN mirrors (tried before DownloadURL when useMirror=true)
 	SHA256            string   // Required for runtime executables and pinned models
@@ -144,6 +150,7 @@ func DefaultModelCatalog() []CatalogItem {
 			ID:          protocol.DefaultTTSModelID,
 			Kind:        KindModel,
 			Slot:        "tts",
+			ModelType:   localTTSModelTypeBase,
 			Name:        "Qwen3-TTS 0.6B Base",
 			Version:     "12hz-0.6b@5d839924",
 			Description: "轻量高速零样本声音克隆（含 12Hz 语音编解码器），显存占用约 2.6G",
@@ -168,6 +175,7 @@ func DefaultModelCatalog() []CatalogItem {
 			ID:          protocol.DefaultTTSModel17BID,
 			Kind:        KindModel,
 			Slot:        "tts",
+			ModelType:   localTTSModelTypeBase,
 			Name:        "Qwen3-TTS 1.7B Base",
 			Version:     "12hz-1.7b",
 			Description: "高自然度大参数声音克隆，中文韵律与情感表现更真实（推荐 12G+ 独显）",
@@ -189,10 +197,80 @@ func DefaultModelCatalog() []CatalogItem {
 				"b4f01752d15a488abde3e1ab44723ae4f4b9e68a4037257b098b3737893cc1f9",
 			),
 		},
+		buildQwen3TTSCustomVoiceCatalogItem(
+			protocol.DefaultTTSModel06BCustomVoiceID,
+			"Qwen3-TTS 0.6B CustomVoice",
+			"12hz-0.6b-cv",
+			"轻量开源多音色直出（内置 Serena / Vivian / Ono_Anna 等 9 款音色，0 电音免参考音频），显存占用约 2.6G",
+			2383,
+			"AMD ROCm / CUDA / CPU",
+			false,
+			"Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+			"tts/qwen3-tts-0.6b-customvoice/",
+			"bc3c7e785eb961179c25450d1acff03f839e0002f2f3a5aeb67b5735c0fa2adb",
+			"81aca2b6fac304944d8acf345272d8a9a727d5fc2e2e66b222ab4729340c7455",
+		),
+		buildQwen3TTSCustomVoiceCatalogItem(
+			protocol.DefaultTTSModel17BCustomVoiceID,
+			"Qwen3-TTS 1.7B CustomVoice",
+			"12hz-1.7b-cv",
+			"高自然度开源多音色直出（内置 Serena / Vivian / Ono_Anna 等 9 款音色，0 电音免参考音频，推荐 8G+ 独显）",
+			4311,
+			"AMD ROCm / CUDA (6G+ 显存)",
+			true,
+			"Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+			"tts/qwen3-tts-1.7b-customvoice/",
+			"38b1d5971bdbd982b561cccec982669a53b0537c3cf5e9bd4778ed07bb2f5137",
+			"17a07f527a1c25ea30b4e023a184482a23d3e279d697b1dc81b1bde498d29cf9",
+		),
+	}
+}
+
+func qwen3TTSCustomVoiceSpeakers() []string {
+	return []string{"serena", "vivian", "ono_anna", "sohee", "aiden", "ryan", "uncle_fu", "dylan", "eric"}
+}
+
+func buildQwen3TTSCustomVoiceCatalogItem(
+	id, name, version, desc string,
+	sizeHintMB int,
+	hardwareTag string,
+	recommended bool,
+	repoName, localRoot, weightsSHA256, configSHA256 string,
+) CatalogItem {
+	companions := qwen3TTSCompanionFilesWithConfigSize(repoName, "main", localRoot, configSHA256, 4908)
+	const cfgFile = "config.json"
+	const weightsFile = "model.safetensors"
+	downloadURL := strings.TrimSuffix(companions[0].DownloadURL, cfgFile) + weightsFile
+	mirrors := make([]string, 0, len(companions[0].MirrorURLs))
+	for _, m := range companions[0].MirrorURLs {
+		mirrors = append(mirrors, strings.TrimSuffix(m, cfgFile)+weightsFile)
+	}
+	return CatalogItem{
+		ID:              id,
+		Kind:            KindModel,
+		Slot:            "tts",
+		ModelType:       localTTSModelTypeCustomVoice,
+		Speakers:        qwen3TTSCustomVoiceSpeakers(),
+		Name:            name,
+		Version:         version,
+		Description:     desc,
+		SizeHintMB:      sizeHintMB,
+		HardwareTag:     hardwareTag,
+		Recommended:     recommended,
+		DownloadURL:     downloadURL,
+		MirrorURLs:      mirrors,
+		SHA256:          weightsSHA256,
+		RequireChecksum: true,
+		RelPath:         localRoot + weightsFile,
+		CompanionFiles:  companions,
 	}
 }
 
 func qwen3TTSCompanionFiles(repoName, hfRevision, localRoot, configSHA256 string) []CompanionFileSpec {
+	return qwen3TTSCompanionFilesWithConfigSize(repoName, hfRevision, localRoot, configSHA256, 4494)
+}
+
+func qwen3TTSCompanionFilesWithConfigSize(repoName, hfRevision, localRoot, configSHA256 string, configSizeBytes int64) []CompanionFileSpec {
 	hfBase := "https://huggingface.co/" + repoName + "/resolve/" + hfRevision + "/"
 	mirrorHF := "https://hf-mirror.com/" + repoName + "/resolve/" + hfRevision + "/"
 	mirrorMS := "https://www.modelscope.cn/api/v1/models/" + repoName + "/repo?Revision=master&FilePath="
@@ -201,7 +279,7 @@ func qwen3TTSCompanionFiles(repoName, hfRevision, localRoot, configSHA256 string
 		sha256    string
 		sizeBytes int64
 	}{
-		{"config.json", configSHA256, 4494},
+		{"config.json", configSHA256, configSizeBytes},
 		{"generation_config.json", "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa", 245},
 		{"preprocessor_config.json", "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119", 127},
 		{"tokenizer_config.json", "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670", 7344},
