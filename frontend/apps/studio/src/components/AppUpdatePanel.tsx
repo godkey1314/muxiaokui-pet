@@ -1,12 +1,17 @@
 import {
 	AppUpdateController,
+	PROJECT_DOWNLOAD_SHORT_URL,
+	PROJECT_GITHUB_REPO_URL,
+	PROJECT_SHARE_COPY_TEXT,
 	type UpdateRelaunchMode,
+	copyProjectTextToClipboard,
 	describeUpdateSummary,
 	formatUpdateBytes,
 	formatUpdateComponentLabel,
 	formatUpdateTimestamp,
 	formatUpdateVersion,
 	isUpdateBusyState,
+	openProjectExternalUrl,
 } from "@muxiaokui/shared";
 import {
 	type ChangeEvent,
@@ -40,6 +45,8 @@ export function AppUpdatePanel({ visible }: AppUpdatePanelProps) {
 	const confirm = useConfirm();
 
 	const [relaunchMode, setRelaunchMode] = useState<UpdateRelaunchMode>("auto");
+	const [copiedShare, setCopiedShare] = useState(false);
+	const copyTimerRef = useRef<number | null>(null);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 
 	useEffect(() => {
@@ -47,7 +54,30 @@ export function AppUpdatePanel({ visible }: AppUpdatePanelProps) {
 		return () => controller.setVisible(false);
 	}, [controller, visible]);
 
-	useEffect(() => () => controller.dispose(), [controller]);
+	useEffect(
+		() => () => {
+			controller.dispose();
+			if (copyTimerRef.current !== null) {
+				window.clearTimeout(copyTimerRef.current);
+			}
+		},
+		[controller],
+	);
+
+	async function handleCopyShareShortUrl() {
+		const ok = await copyProjectTextToClipboard(PROJECT_SHARE_COPY_TEXT);
+		if (!ok) {
+			return;
+		}
+		setCopiedShare(true);
+		if (copyTimerRef.current !== null) {
+			window.clearTimeout(copyTimerRef.current);
+		}
+		copyTimerRef.current = window.setTimeout(() => {
+			copyTimerRef.current = null;
+			setCopiedShare(false);
+		}, 2200);
+	}
 
 	const status = snap.status;
 	const summary = describeUpdateSummary(status);
@@ -356,6 +386,38 @@ export function AppUpdatePanel({ visible }: AppUpdatePanelProps) {
 							</span>
 						</div>
 					)}
+
+					<div className="zine-clean-paper flex flex-wrap items-center justify-between gap-3 p-3.5">
+						<div className="space-y-1">
+							<div className="flex flex-wrap items-center gap-2">
+								<span className="font-extrabold">开源仓库与官方高速下载</span>
+								<ZineStamp tone="info" label="免费开源 · 禁止商用" />
+							</div>
+							<div
+								className="space-y-0.5 select-text text-[11px]"
+								style={{ color: "var(--zine-paper-fg-2)" }}
+							>
+								<div>开源地址：{PROJECT_GITHUB_REPO_URL}</div>
+								<div>安装包下载短链：{PROJECT_DOWNLOAD_SHORT_URL}</div>
+							</div>
+						</div>
+						<div className="flex flex-wrap items-center gap-2">
+							<ZineButton
+								variant="default"
+								size="sm"
+								onClick={() => openProjectExternalUrl(PROJECT_GITHUB_REPO_URL)}
+							>
+								打开 GitHub 仓库 ↗
+							</ZineButton>
+							<ZineButton
+								variant="default"
+								size="sm"
+								onClick={() => void handleCopyShareShortUrl()}
+							>
+								{copiedShare ? "✓ 已复制分享短链" : "复制分享下载短链"}
+							</ZineButton>
+						</div>
+					</div>
 				</div>
 			</ZineCard>
 		</div>

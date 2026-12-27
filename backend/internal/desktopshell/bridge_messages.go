@@ -180,19 +180,8 @@ type petBridgeMessage struct {
 }
 
 func isAllowedStudioBridgeMessage(mode LaunchMode, expectedBaseURL, sourceURI, message string) bool {
-	if mode != ModeStudio || message != "open-player" {
-		return false
-	}
-	expectedOrigin, okExp := extractLoopbackOrigin(expectedBaseURL)
-	srcOrigin, okSrc := extractLoopbackOrigin(sourceURI)
-	if !okExp || !okSrc || srcOrigin != expectedOrigin {
-		return false
-	}
-	u, err := url.Parse(strings.TrimSpace(sourceURI))
-	if err != nil {
-		return false
-	}
-	return u.Path == "/studio" || strings.HasPrefix(u.Path, "/studio/")
+	action, _, ok := parseStudioBridgeAction(mode, expectedBaseURL, sourceURI, message)
+	return ok && action == "open-player"
 }
 
 func parsePetBridgeMessage(mode LaunchMode, expectedBaseURL, sourceURI, raw string) (petBridgeMessage, bool) {
@@ -435,8 +424,15 @@ func wireBridgeMessageCallback(
 				logger.Warn("ignored webview bridge message without verified source", "mode", spec.Mode, "error", sErr)
 				return
 			}
-			if !isAllowedStudioBridgeMessage(spec.Mode, targetURL, src, message) {
+			action, extURL, ok := parseStudioBridgeAction(spec.Mode, targetURL, src, message)
+			if !ok {
 				logger.Warn("ignored unauthorized webview bridge message", "mode", spec.Mode, "source", src)
+				return
+			}
+			if action == "open-external-url" {
+				if handler != nil {
+					handler.openExternalURL(extURL)
+				}
 				return
 			}
 			openMu.Lock()

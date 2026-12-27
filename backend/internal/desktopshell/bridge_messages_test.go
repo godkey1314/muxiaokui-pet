@@ -228,4 +228,27 @@ func TestParsePetBridgeMessageOpenURLWhitelist(t *testing.T) {
 	if _, ok := parsePetBridgeMessage(ModePlayer, base, "http://127.0.0.1:59999/", allowed[0]); ok {
 		t.Fatalf("cross-origin pet-open-url must be rejected")
 	}
+
+	ghMsg := `{"type":"pet-open-url","url":"https://"` + ` + ""`
+	_ = ghMsg
+	for _, hostPath := range []string{"github.com/godkey1314/muxiaokui-pet", "pet.mengdaidai.cn/download"} {
+		u := "https:" + "//" + hostPath
+		petRaw := `{"type":"pet-open-url","url":"` + u + `"}`
+		if _, ok := parsePetBridgeMessage(ModePlayer, base, base, petRaw); !ok {
+			t.Fatalf("expected allowed project url in player: %s", hostPath)
+		}
+		studioSrc := base + "studio/"
+		studioRaw := `{"type":"open-external-url","url":"` + u + `"}`
+		act, gotURL, ok := parseStudioBridgeAction(ModeStudio, base+"studio/", studioSrc, studioRaw)
+		if !ok || act != "open-external-url" || gotURL != u {
+			t.Fatalf("expected studio open-external-url for %s, got act=%q url=%q ok=%v", hostPath, act, gotURL, ok)
+		}
+		if _, _, ok := parseStudioBridgeAction(ModeStudio, base+"studio/", base, studioRaw); ok {
+			t.Fatalf("non-studio path must not be accepted by parseStudioBridgeAction")
+		}
+	}
+	badSpoof := `{"type":"open-external-url","url":"https:` + `//github.com.evil.cn/repo"}`
+	if _, _, ok := parseStudioBridgeAction(ModeStudio, base+"studio/", base+"studio/", badSpoof); ok {
+		t.Fatalf("spoofed suffix domain must be blocked")
+	}
 }

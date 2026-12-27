@@ -24,7 +24,7 @@ var (
 	procShellExecuteW = shell32DLL.NewProc("ShellExecuteW")
 )
 
-// isAllowedExternalURL 仅放行抖音域名（douyin.com / iesdouyin.com）的 https 外链，作为 pet-open-url 桥接消息的白名单校验。
+// isAllowedExternalURL 仅放行项目开源仓库、官方下载域名与创作者主页（douyin.com / iesdouyin.com / github.com / mengdaidai.cn）的 https 外链。
 func isAllowedExternalURL(raw string) bool {
 	if raw == "" || utf8.RuneCountInString(raw) > maxExternalURLRunes || strings.ContainsAny(raw, " \t\r\n") {
 		return false
@@ -34,7 +34,7 @@ func isAllowedExternalURL(raw string) bool {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
-	for _, base := range []string{"douyin.com", "iesdouyin.com"} {
+	for _, base := range []string{"douyin.com", "iesdouyin.com", "github.com", "mengdaidai.cn"} {
 		if host == base || strings.HasSuffix(host, "."+base) {
 			return true
 		}

@@ -1,4 +1,10 @@
-import type { ReactNode } from "react";
+import {
+	PROJECT_GITHUB_REPO_URL,
+	PROJECT_SHARE_COPY_TEXT,
+	copyProjectTextToClipboard,
+	openProjectExternalUrl,
+} from "@muxiaokui/shared";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { resolvePlayerUrl } from "../utils/format";
 import { ZineButton, ZineTicket } from "./ZineUI";
 
@@ -105,6 +111,32 @@ export function AdminLayout({
 	runtimeTotalCount,
 	children,
 }: AdminLayoutProps) {
+	const [copiedShare, setCopiedShare] = useState(false);
+	const copyTimerRef = useRef<number | null>(null);
+
+	useEffect(() => {
+		return () => {
+			if (copyTimerRef.current !== null) {
+				window.clearTimeout(copyTimerRef.current);
+			}
+		};
+	}, []);
+
+	async function handleCopyShareLink() {
+		const ok = await copyProjectTextToClipboard(PROJECT_SHARE_COPY_TEXT);
+		if (!ok) {
+			return;
+		}
+		setCopiedShare(true);
+		if (copyTimerRef.current !== null) {
+			window.clearTimeout(copyTimerRef.current);
+		}
+		copyTimerRef.current = window.setTimeout(() => {
+			copyTimerRef.current = null;
+			setCopiedShare(false);
+		}, 2200);
+	}
+
 	return (
 		<div
 			data-theme="zine"
@@ -151,6 +183,22 @@ export function AdminLayout({
 							? "组件 检查中…"
 							: `组件 ${runtimeReadyCount} / ${runtimeTotalCount}`}
 					</span>
+					<ZineButton
+						variant="chrome"
+						size="sm"
+						onClick={() => openProjectExternalUrl(PROJECT_GITHUB_REPO_URL)}
+						title="在系统浏览器打开 GitHub 开源仓库"
+					>
+						GitHub 开源 ↗
+					</ZineButton>
+					<ZineButton
+						variant="chrome"
+						size="sm"
+						onClick={() => void handleCopyShareLink()}
+						title="一键复制安装包高速下载短链发给朋友"
+					>
+						{copiedShare ? "✓ 已复制短链" : "分享下载链接"}
+					</ZineButton>
 					<ZineButton
 						variant="chrome"
 						size="sm"

@@ -1,10 +1,14 @@
 import {
 	AppUpdateClient,
 	AppUpdateController,
+	PROJECT_GITHUB_REPO_URL,
+	PROJECT_SHARE_COPY_TEXT,
+	copyProjectTextToClipboard,
 	describeUpdateSummary,
 	formatUpdateBytes,
 	formatUpdateVersion,
 	isUpdateBusyState,
+	openProjectExternalUrl,
 } from "@muxiaokui/shared";
 import {
 	type ChangeEvent,
@@ -22,6 +26,8 @@ interface PetAppUpdateCardProps {
 /** Minimalist cream-styled seamless update card for Player (isolated from PetEnvPanel re-renders). */
 export function PetAppUpdateCard({ baseUrl }: PetAppUpdateCardProps) {
 	const [confirmingApply, setConfirmingApply] = useState(false);
+	const [copiedShare, setCopiedShare] = useState(false);
+	const copyTimerRef = useRef<number | null>(null);
 	const patchInputRef = useRef<HTMLInputElement | null>(null);
 
 	const controller = useMemo(
@@ -32,8 +38,28 @@ export function PetAppUpdateCard({ baseUrl }: PetAppUpdateCardProps) {
 
 	useEffect(() => {
 		controller.setVisible(true);
-		return () => controller.dispose();
+		return () => {
+			controller.dispose();
+			if (copyTimerRef.current !== null) {
+				window.clearTimeout(copyTimerRef.current);
+			}
+		};
 	}, [controller]);
+
+	async function handleCopyShareLink() {
+		const ok = await copyProjectTextToClipboard(PROJECT_SHARE_COPY_TEXT);
+		if (!ok) {
+			return;
+		}
+		setCopiedShare(true);
+		if (copyTimerRef.current !== null) {
+			window.clearTimeout(copyTimerRef.current);
+		}
+		copyTimerRef.current = window.setTimeout(() => {
+			copyTimerRef.current = null;
+			setCopiedShare(false);
+		}, 2200);
+	}
 
 	const st = snap.status;
 	const hasStaged = Boolean(st?.staged);
@@ -236,6 +262,26 @@ export function PetAppUpdateCard({ baseUrl }: PetAppUpdateCardProps) {
 					)}
 				</div>
 			)}
+
+			<div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#5a3e2b]/14 pt-2 text-[10px]">
+				<span className="text-[#7b5d47]">免费开源 · 欢迎分享</span>
+				<div className="flex items-center gap-1">
+					<button
+						type="button"
+						onClick={() => openProjectExternalUrl(PROJECT_GITHUB_REPO_URL)}
+						className="rounded-lg border border-[#5a3e2b]/20 bg-white px-2 py-0.5 text-[10px] font-medium text-[#5a3e2b] transition hover:bg-[#f6ecda]"
+					>
+						GitHub 开源 ↗
+					</button>
+					<button
+						type="button"
+						onClick={() => void handleCopyShareLink()}
+						className="rounded-lg border border-[#5a3e2b]/22 bg-[#fff6e2] px-2 py-0.5 text-[10px] font-semibold text-[#5a3e2b] transition hover:bg-[#ffe8be]"
+					>
+						{copiedShare ? "✓ 已复制短链" : "复制下载链接"}
+					</button>
+				</div>
+			</div>
 		</div>
 	);
 }

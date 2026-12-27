@@ -364,3 +364,12 @@ export {
 	type TtsEngineGate,
 } from "./voiceEngine.ts";
 export * from "./petPanelChannel.ts";
+export {
+	copyProjectTextToClipboard,
+	openProjectExternalUrl,
+	PROJECT_DOWNLOAD_SHORT_DISPLAY,
+	PROJECT_DOWNLOAD_SHORT_URL,
+	PROJECT_GITHUB_REPO_DISPLAY,
+	PROJECT_GITHUB_REPO_URL,
+	PROJECT_SHARE_COPY_TEXT,
+} from "./projectLinks.ts";
