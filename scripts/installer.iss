@@ -24,6 +24,11 @@ AppPublisherURL=https://github.com/godkey1314/muxiaokui-pet
 AppSupportURL=https://github.com/godkey1314/muxiaokui-pet/issues
 ; Portable data architecture: default to user-writable LocalAppData so no admin rights are required.
 PrivilegesRequired=lowest
+#if VER >= EncodeVer(6, 7, 0)
+; Prevent [Run] postinstall child processes from inheriting Windows RedirectionGuard,
+; which otherwise blocks uv non-admin NTFS Python junctions with os error 448.
+RedirectionGuard=no
+#endif
 DefaultDirName={localappdata}\Programs\MuXiaoKuiPet
 DefaultGroupName=沐小葵桌宠
 DisableProgramGroupPage=yes

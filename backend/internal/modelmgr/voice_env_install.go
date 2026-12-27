@@ -113,10 +113,13 @@ func (m *Manager) installVoiceEnv(
 	if uvBin == "" {
 		return errors.New("未找到便携 uv，无法创建本地语音环境")
 	}
+	runtimebin.PrunePortablePythonJunctions(rtDir)
 	pyBin := findFirstExistingFile(pythonBinCandidates(rtDir))
 	if pyBin == "" {
 		return errors.New("未找到便携 Python 3.12，无法创建本地语音环境")
 	}
+	runtimebin.HealVoiceVenvPyvenvCfg(rtDir, m.baseDir, prof.venvName, pyBin)
+	uvFixedEnv := withEnvVar(isoEnv, "UV_PYTHON_DOWNLOADS", "never")
 	reqFiles := append([]string{voiceEnvBaseRequirementsFile}, prof.requirements...)
 	for _, name := range reqFiles {
 		reqFile := filepath.Join(sidecarDir, name)
@@ -165,7 +168,22 @@ func (m *Manager) installVoiceEnv(
 		if err := os.MkdirAll(filepath.Dir(venvDir), 0o755); err != nil {
 			return fmt.Errorf("创建语音虚拟环境根目录失败: %w", err)
 		}
-		venvOut, venvErr := m.runner.RunWithEnv(ctx, isoEnv, sidecarDir, uvBin, "venv", "--python", pyBin, venvDir)
+		venvOut, venvErr := m.runner.RunWithEnv(ctx, uvFixedEnv, sidecarDir, uvBin, "venv", "--python", pyBin, venvDir)
+		if venvErr != nil && ctx.Err() == nil && isUntrustedMountPointError(venvErr, venvOut) {
+			runtimebin.PrunePortablePythonJunctions(rtDir)
+			if refreshedPy := findFirstExistingFile(pythonBinCandidates(rtDir)); refreshedPy != "" {
+				pyBin = refreshedPy
+			}
+			_ = removeVoiceVenvWithRetry(venvDir)
+			_ = os.MkdirAll(filepath.Dir(venvDir), 0o755)
+			copyEnv := withEnvVar(uvFixedEnv, "UV_LINK_MODE", "copy")
+			venvOut, venvErr = m.runner.RunWithEnv(ctx, copyEnv, sidecarDir, uvBin, "venv", "--python", pyBin, venvDir)
+			if venvErr != nil && ctx.Err() == nil && isUntrustedMountPointError(venvErr, venvOut) {
+				_ = removeVoiceVenvWithRetry(venvDir)
+				_ = os.MkdirAll(filepath.Dir(venvDir), 0o755)
+				venvOut, venvErr = m.runner.RunWithEnv(ctx, uvFixedEnv, sidecarDir, pyBin, "-m", "venv", "--without-pip", venvDir)
+			}
+		}
 		if venvErr != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -201,7 +219,7 @@ func (m *Manager) installVoiceEnv(
 			break
 		}
 		m.markBootstrapStep(st, idx, "running", 15, src.label, "")
-		attemptEnv := isoEnv
+		attemptEnv := uvFixedEnv
 		if src.useProxy {
 			probeHost := prof.plan.ProxyProbeHost
 			if probeHost == "" {
@@ -226,6 +244,13 @@ func (m *Manager) installVoiceEnv(
 			args = append(args, "-r", filepath.Join(sidecarDir, name))
 		}
 		out, err := m.runner.RunWithEnv(ctx, attemptEnv, sidecarDir, uvBin, args...)
+		if err != nil && ctx.Err() == nil && isUntrustedMountPointError(err, out) {
+			runtimebin.PrunePortablePythonJunctions(rtDir)
+			m.logger.Warn("voice env pip install hit untrusted mount point (os error 448), retrying with copy link mode", "role", prof.venvName)
+			copyEnv := withEnvVar(attemptEnv, "UV_LINK_MODE", "copy")
+			copyArgs := append(append([]string{}, args[:2]...), append([]string{"--link-mode", "copy"}, args[2:]...)...)
+			out, err = m.runner.RunWithEnv(ctx, copyEnv, sidecarDir, uvBin, copyArgs...)
+		}
 		if err == nil {
 			lastOut = out
 			lastErr = nil

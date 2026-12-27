@@ -2,6 +2,11 @@
 
 本文件记录所有正式版本的用户可见变更。发布新版本前，请在顶部新增对应版本的 `## vX.Y.Z` 章节并推送同名 Git 标签（如 `v0.1.0`），GitHub Actions 将自动提取该版本说明写入 GitHub Release 与应用内更新清单 `latest.json`。
 
+## v0.1.5
+
+- 修复通过 Windows 安装程序（`Setup.exe`）安装结束勾选「立即启动 沐小葵桌宠」拉起后，安装本地语音合成 / 识别环境因继承 Inno Setup 6.7+ `RedirectionGuard` 策略拦截 `uv` 非管理员 NTFS 目录软链接而报 `无法遍历该路径，因为它包含不受信任的装入点。 (os error 448)` 的问题；
+- 安装脚本关闭非提权用户态安装器的 `RedirectionGuard` 继承，后端运行时同时新增 `.runtime/python` 目录软链接自愈清理、真实物理补丁目录优先定位、`pyvenv.cfg` 路径自动修复及受限挂载点（如 OneDrive 云同步目录）自动回退 `--link-mode copy` 复制安装。
+
 ## v0.1.4
 
 - 在 Studio 顶部导航栏、Studio「运行状态 → 软件更新」面板及桌宠端「模型与环境 → 软件版本」卡片新增 GitHub 开源仓库直达按钮与官方安装包高速下载短链一键复制分享功能；

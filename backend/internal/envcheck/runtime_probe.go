@@ -27,6 +27,10 @@ func (d *Detector) probeIsolatedRuntimes(ctx context.Context, absRuntime, absDsh
 	if absBase, err := filepath.Abs(voiceBaseDir); err == nil {
 		voiceBaseDir = absBase
 	}
+	if realPyBin := runtimebin.FindPortablePythonBin(absRuntime); realPyBin != "" {
+		runtimebin.HealVoiceVenvPyvenvCfg(absRuntime, voiceBaseDir, voiceSttVenvName, realPyBin)
+		runtimebin.HealVoiceVenvPyvenvCfg(absRuntime, voiceBaseDir, voiceTtsVenvName, realPyBin)
+	}
 	voiceSttCands, voiceSttSidecarPresent := findVoiceSidecarVenvCandidates(absRuntime, voiceBaseDir, voiceSttVenvName)
 	voiceTtsCands, voiceTtsSidecarPresent := findVoiceSidecarVenvCandidates(absRuntime, voiceBaseDir, voiceTtsVenvName)
 
@@ -299,17 +303,8 @@ func missingCompanionProfileArtifacts(absDshHome string) []string {
 }
 
 func findPortablePythonCandidates(absRuntime string) []string {
-	cands := []string{
-		filepath.Join(absRuntime, "python", "python.exe"),
-		filepath.Join(absRuntime, "python", "bin", "python3"),
-	}
-	if matches, err := filepath.Glob(filepath.Join(absRuntime, "python", "*", "python.exe")); err == nil {
-		cands = append(cands, matches...)
-	}
-	if matches, err := filepath.Glob(filepath.Join(absRuntime, "python", "*", "bin", "python3")); err == nil {
-		cands = append(cands, matches...)
-	}
-	return cands
+	runtimebin.PrunePortablePythonJunctions(absRuntime)
+	return runtimebin.PortablePythonCandidates(absRuntime)
 }
 
 func (d *Detector) readBinaryVersion(ctx context.Context, isolatedEnv []string, binPath string, args []string, timeout time.Duration) (string, bool) {

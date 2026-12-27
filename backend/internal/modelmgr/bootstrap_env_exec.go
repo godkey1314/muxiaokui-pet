@@ -120,6 +120,7 @@ func (m *Manager) bootstrapIsolatedPython(ctx context.Context, st *bootstrapStat
 	if err := os.MkdirAll(pyDir, 0o755); err != nil {
 		return fmt.Errorf("创建便携 Python 目录失败: %w", err)
 	}
+	runtimebin.PrunePortablePythonJunctions(rtDir)
 
 	mirrors := []string{""}
 	if useMirror {
@@ -158,6 +159,16 @@ func (m *Manager) bootstrapIsolatedPython(ctx context.Context, st *bootstrapStat
 			pinnedPythonVersion,
 			"--install-dir", pyDir,
 		)
+		runtimebin.PrunePortablePythonJunctions(rtDir)
+		if err != nil && ctx.Err() == nil && isUntrustedMountPointError(err, out) {
+			if salvagedPy := findFirstExistingFile(pythonBinCandidates(rtDir)); salvagedPy != "" {
+				ver, ok, probeErr := m.probeRuntimeVersion(ctx, attemptEnv, rtDir, salvagedPy, "-c", "import sys; assert sys.version_info[:2] >= (3, 12); print(sys.version.split()[0])")
+				if probeErr == nil && ok {
+					m.logger.Info("salvaged physical portable python after uv junction error 448", "python", salvagedPy, "version", ver)
+					err = nil
+				}
+			}
+		}
 		if err == nil {
 			lastOut = out
 			lastErr = nil
@@ -279,17 +290,18 @@ func uvBinCandidates(rtDir string) []string {
 }
 
 func pythonBinCandidates(rtDir string) []string {
-	cands := []string{
-		filepath.Join(rtDir, "python", "python.exe"),
-		filepath.Join(rtDir, "python", "bin", "python3"),
+	return runtimebin.PortablePythonCandidates(rtDir)
+}
+
+func isUntrustedMountPointError(err error, out []byte) bool {
+	combined := strings.ToLower(string(out))
+	if err != nil {
+		combined += "\n" + strings.ToLower(err.Error())
 	}
-	if matches, err := filepath.Glob(filepath.Join(rtDir, "python", "*", "python.exe")); err == nil {
-		cands = append(cands, matches...)
-	}
-	if matches, err := filepath.Glob(filepath.Join(rtDir, "python", "*", "bin", "python3")); err == nil {
-		cands = append(cands, matches...)
-	}
-	return cands
+	return strings.Contains(combined, "os error 448") ||
+		strings.Contains(combined, "error 448") ||
+		strings.Contains(combined, "untrusted mount point") ||
+		strings.Contains(combined, "不受信任的装入点")
 }
 
 func ffmpegBinCandidates(rtDir string) []string {

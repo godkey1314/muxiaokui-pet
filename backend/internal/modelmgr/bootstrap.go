@@ -218,6 +218,7 @@ func (m *Manager) installRuntimeUV(ctx context.Context, st *bootstrapState, idx 
 
 func (m *Manager) installRuntimePython(ctx context.Context, st *bootstrapState, idx int, useMirror bool) error {
 	rtDir, isoEnv := m.bootstrapRuntimeEnv()
+	runtimebin.PrunePortablePythonJunctions(rtDir)
 	pyBin := findFirstExistingFile(pythonBinCandidates(rtDir))
 	if pyBin != "" {
 		ok, err := m.probeRuntimeReady(ctx, isoEnv, rtDir, pyBin, "--version")
